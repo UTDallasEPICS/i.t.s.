@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import { computed, nextTick, onMounted, ref, watch } from 'vue'
+  import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from 'vue'
   import ChatMessageBody from './ChatMessageBody.vue'
   import MessageInput from './MessageInput.vue'
   import { CHAT_MESSAGE_MAX_LENGTH } from '#shared/chat-limits'
@@ -25,6 +25,7 @@
     authorNames?: Record<string, string>
     title?: string
     readOnly?: boolean
+    markRead?: (messageId: number) => Promise<void>
   }>()
 
   const {
@@ -46,6 +47,50 @@
   const list = ref<HTMLElement | null>(null)
   const following = ref(true)
   const unseenMessages = ref(false)
+  let lastConfirmedRead = 0
+  let markingRead = false
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+  let disposed = false
+  let latestVisible = false
+  let observedTarget: HTMLElement | null = null
+  let observedMessageId: number | undefined
+  let intersectionObserver: IntersectionObserver | undefined
+  let resizeObserver: ResizeObserver | undefined
+
+  async function checkRead() {
+    if (disposed || markingRead || !latestVisible || !props.markRead || document.visibilityState !== 'visible') return
+    const message = messages.value.at(-1)
+    if (!message || message.id !== observedMessageId || message.id <= lastConfirmedRead) return
+    markingRead = true
+    try {
+      await props.markRead(message.id)
+      lastConfirmedRead = message.id
+    } catch {
+      if (!disposed) retryTimer = setTimeout(() => void checkRead(), 3000)
+    } finally {
+      markingRead = false
+    }
+    if (lastConfirmedRead === message.id && messages.value.at(-1)?.id !== message.id) void checkRead()
+  }
+
+  function observeLatest() {
+    if (disposed || !props.markRead || !intersectionObserver || !list.value) return
+    const message = list.value.querySelector<HTMLElement>('[data-latest-message]')
+    // Oversized messages can never be fully visible; use their bottom edge instead.
+    const tall = message && message.offsetHeight > Math.min(list.value.clientHeight, window.innerHeight)
+    const target = tall ? message?.querySelector<HTMLElement>('[data-message-end]') : message
+    if (target === observedTarget) return
+    intersectionObserver.disconnect()
+    resizeObserver?.disconnect()
+    observedTarget = target ?? null
+    observedMessageId = target ? messages.value.at(-1)?.id : undefined
+    latestVisible = false
+    if (message) {
+      resizeObserver?.observe(message)
+      resizeObserver?.observe(list.value)
+    }
+    if (target) intersectionObserver.observe(target)
+  }
 
   function trackScroll() {
     const element = list.value
@@ -91,11 +136,33 @@
   })
 
   onMounted(() => {
+    if (props.markRead && typeof IntersectionObserver !== 'undefined') {
+      intersectionObserver = new IntersectionObserver((entries) => {
+        const entry = entries.find(item => item.target === observedTarget)
+        if (!entry) return
+        latestVisible = entry.isIntersecting && entry.intersectionRatio >= 1
+        if (latestVisible) void checkRead()
+      }, { threshold: 1 })
+      if (typeof ResizeObserver !== 'undefined') resizeObserver = new ResizeObserver(observeLatest)
+    }
     void start()
+    document.addEventListener('visibilitychange', checkRead)
+    window.addEventListener('resize', observeLatest)
+  })
+  onScopeDispose(() => {
+    disposed = true
+    if (retryTimer) clearTimeout(retryTimer)
+    intersectionObserver?.disconnect()
+    resizeObserver?.disconnect()
+    if (typeof document === 'undefined') return
+    document.removeEventListener('visibilitychange', checkRead)
+    window.removeEventListener('resize', observeLatest)
   })
 
-  watch(loadState, (state) => {
-    if (state === 'ready') void scrollToLatest()
+  watch(loadState, async (state) => {
+    if (state !== 'ready') return
+    await scrollToLatest()
+    observeLatest()
   })
 
   watch(
@@ -104,6 +171,8 @@
       if (loadingOlder.value) return
       if (following.value) await scrollToLatest()
       else unseenMessages.value = true
+      await nextTick()
+      observeLatest()
     }
   )
 
@@ -189,6 +258,7 @@
         <li
           v-for="message in messages"
           :key="message.id"
+          :data-latest-message="message.id === messages[messages.length - 1]?.id ? '' : undefined"
           class="max-w-[85%] rounded-lg px-3 py-2"
           :class="
             message.userId === currentUserId
@@ -201,6 +271,7 @@
           <p class="text-muted mt-1 text-right text-[11px]">
             {{ formatTimestamp(message.createdAt) }}
           </p>
+          <span v-if="message.id === messages[messages.length - 1]?.id" data-message-end aria-hidden="true" class="block h-px" />
           </li>
         </ul>
       </template>

@@ -64,6 +64,96 @@ async function mountThread(adapter: ChatAdapter, props: Record<string, unknown> 
 }
 
 describe('ChatThread', () => {
+  it('marks the latest message read only when it is fully visible in an active tab', async () => {
+    let callback: IntersectionObserverCallback = () => {}
+    let target: Element | undefined
+    const disconnect = vi.fn()
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(next: IntersectionObserverCallback) { callback = next }
+      observe(element: Element) { target = element }
+      disconnect = disconnect
+    })
+    const markRead = vi.fn(async () => {})
+    const { adapter } = createAdapter()
+    try {
+      const mounted = await mountThread(adapter, { markRead })
+      expect(target).toBe(mounted.get('[data-latest-message]').element)
+      const notify = (ratio: number) => callback([{
+        target, isIntersecting: true, intersectionRatio: ratio,
+      } as IntersectionObserverEntry], {} as IntersectionObserver)
+      notify(0.5)
+      await flushPromises()
+      expect(markRead).not.toHaveBeenCalled()
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+      notify(1)
+      await flushPromises()
+      expect(markRead).not.toHaveBeenCalled()
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+      document.dispatchEvent(new Event('visibilitychange'))
+      await flushPromises()
+      expect(markRead).toHaveBeenCalledExactlyOnceWith(1)
+      mounted.unmount()
+      wrapper = undefined
+      expect(disconnect).toHaveBeenCalled()
+    } finally {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('observes the bottom edge of a message taller than the message viewport', async () => {
+    let callback: IntersectionObserverCallback = () => {}
+    let target: Element | undefined
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(next: IntersectionObserverCallback) { callback = next }
+      observe(element: Element) { target = element }
+      disconnect() {}
+    })
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(800)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300)
+    const markRead = vi.fn(async () => {})
+    const { adapter } = createAdapter()
+    try {
+      const mounted = await mountThread(adapter, { markRead })
+      expect(target).toBe(mounted.get('[data-message-end]').element)
+      callback([{ target, isIntersecting: true, intersectionRatio: 1 } as IntersectionObserverEntry], {} as IntersectionObserver)
+      await flushPromises()
+      expect(markRead).toHaveBeenCalledExactlyOnceWith(1)
+    } finally {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('attaches the observer after delayed initial resynchronization renders the messages', async () => {
+    let observed: Element | undefined
+    vi.stubGlobal('IntersectionObserver', class {
+      observe(element: Element) { observed = element }
+      disconnect() {}
+    })
+    let finishResync: (value: ChatMessagePage) => void = () => {}
+    const loadMessages = vi.fn<ChatAdapter['loadMessages']>()
+      .mockResolvedValueOnce(page([wireMessage(1)]))
+      .mockImplementationOnce(() => new Promise(resolve => { finishResync = resolve }))
+    const { adapter } = createAdapter({
+      loadMessages,
+      subscribe: (handlers) => {
+        void handlers.onResync?.()
+        return () => {}
+      },
+    })
+    try {
+      wrapper = await mountSuspended(ChatThread, { props: { adapter, markRead: vi.fn() } })
+      await flushPromises()
+      expect(observed).toBeUndefined()
+      finishResync(page([]))
+      await flushPromises()
+      expect(observed).toBe(wrapper.get('[data-latest-message]').element)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('renders a loaded thread with author names and timestamps', async () => {
     const { adapter } = createAdapter()
     const mounted = await mountThread(adapter, {
