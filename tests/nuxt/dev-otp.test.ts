@@ -17,41 +17,47 @@ beforeAll(() => {
   const insert = db.prepare('INSERT INTO verification VALUES (?, ?, ?, ?)')
   insert.run('sign-in-otp-person@example.com', '123456:0', 1700000000, 1700000300)
   insert.run('sign-in-otp-person@example.com', '654321:1', 1700000600, 1700000900)
+  insert.run('sign-in-otp-other@example.com', '999999:0', 1700000700, 1700000900)
   insert.run('email-verification-otp-person@example.com', '777777:0', 1700000800, 1700000900)
   db.close()
 })
 
 afterAll(() => rmSync(directory, { recursive: true, force: true }))
 
-function run(email: string, env: Record<string, string>) {
-  return spawnSync(process.execPath, ['--import', 'tsx', 'scripts/dev-otp.ts', email], {
-    encoding: 'utf8', env: { ...process.env, DEV_OTP_DATABASE: path, BETTER_AUTH_URL: 'http://localhost:3000', ...env },
+function run(env: Record<string, string>) {
+  return spawnSync(process.execPath, ['--import', 'tsx', 'scripts/dev-otp.ts'], {
+    encoding: 'utf8', env: { ...process.env, DATABASE_URL: `file:${path}`, BETTER_AUTH_URL: 'http://localhost:3000', ...env },
   })
 }
 
 describe('development OTP lookup', () => {
-  it('shows the latest sign-in code and creation time for a normalized email', () => {
-    const result = run('PERSON@example.com', { NODE_ENV: 'development' })
+  it('shows the latest sign-in code with its email and creation time', () => {
+    const result = run({ NODE_ENV: 'development' })
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain('Code: 654321')
-    expect(result.stdout).toContain(new Date(1700000600 * 1000).toISOString())
+    expect(result.stdout).toContain('Email: other@example.com')
+    expect(result.stdout).toContain('Code: 999999')
+    expect(result.stdout).toContain(new Date(1700000700 * 1000).toISOString())
     expect(result.stdout).not.toContain('777777')
   })
 
-  it('refuses production and non-local auth URLs', () => {
-    const prod = run('person@example.com', { NODE_ENV: 'production' })
-    const remote = run('person@example.com', { NODE_ENV: 'development', BETTER_AUTH_URL: 'https://example.com' })
-    expect(prod.status).not.toBe(0)
-    expect(remote.status).not.toBe(0)
-    expect(prod.stdout).not.toContain('654321')
-    expect(remote.stdout).not.toContain('654321')
+  it('accepts a plain filesystem DATABASE_URL without the file: prefix', () => {
+    const result = run({ NODE_ENV: 'development', DATABASE_URL: path })
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('Code: 999999')
   })
 
-  it('does not create a missing database or return another user’s code', () => {
-    const missingFile = run('person@example.com', { NODE_ENV: 'development', DEV_OTP_DATABASE: join(directory, 'missing.db') })
-    const missingEmail = run('other@example.com', { NODE_ENV: 'development' })
+  it('refuses production and non-local auth URLs', () => {
+    const prod = run({ NODE_ENV: 'production' })
+    const remote = run({ NODE_ENV: 'development', BETTER_AUTH_URL: 'https://example.com' })
+    expect(prod.status).not.toBe(0)
+    expect(remote.status).not.toBe(0)
+    expect(prod.stdout).not.toContain('999999')
+    expect(remote.stdout).not.toContain('999999')
+  })
+
+  it('does not create a missing database', () => {
+    const missingFile = run({ NODE_ENV: 'development', DATABASE_URL: `file:${join(directory, 'missing.db')}` })
     expect(missingFile.status).not.toBe(0)
-    expect(missingEmail.status).not.toBe(0)
-    expect(missingEmail.stdout).not.toContain('654321')
+    expect(missingFile.stdout).not.toContain('999999')
   })
 })

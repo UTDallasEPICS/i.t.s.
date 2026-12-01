@@ -91,6 +91,7 @@ Login requires an email address that already exists in the database.
 **To get your OTP:**
 
 - Check your configured email inbox.
+- **Or**, run `pnpm dev:otp` to print the newest sign-in code (email, creation time, code, expiry).
 - **Or**, run `pnpm db:studio` to open **Drizzle Studio** and look in the `verification` table.
 
 ## Project Structure
