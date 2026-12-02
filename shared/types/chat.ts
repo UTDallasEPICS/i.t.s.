@@ -30,6 +30,7 @@ export type ConversationView = {
   organizationName: string
   isMember: boolean
   hasUnread?: boolean
+  firstUnreadMessageId?: number | null
   closedAt: string | null
   members: ConversationMember[]
   latestMessage: ConversationLatestMessage | null

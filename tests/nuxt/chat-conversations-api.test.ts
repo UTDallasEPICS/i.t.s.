@@ -72,6 +72,7 @@ describe('partner conversations', () => {
     const path = `/api/chat/threads/${thread.id}/read`
     const initial = db.select().from(chatThreadMessages).all()[0]!
     expect(await (await request('/api/chat/conversations', 'partner')).json()).toMatchObject([{ hasUnread: true }])
+    expect(await (await request('/api/chat/conversations', 'partner')).json()).toMatchObject([{ firstUnreadMessageId: initial.id }])
     expect(await (await request('/api/chat/conversations', 'npts')).json()).toMatchObject([{ hasUnread: false }])
     expect((await request(path, 'peer', 'POST', { messageId: initial.id })).status).toBe(404)
     expect((await request(path, 'partner', 'POST', { messageId: 99999 })).status).toBe(404)

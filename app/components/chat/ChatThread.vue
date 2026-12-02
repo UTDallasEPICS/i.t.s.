@@ -26,6 +26,7 @@
     title?: string
     readOnly?: boolean
     markRead?: (messageId: number) => Promise<void>
+    firstUnreadMessageId?: number | null
   }>()
 
   const {
@@ -41,11 +42,12 @@
     retry,
     loadOlder,
     sendMessage,
-  } = useChatThread(props.adapter)
+  } = useChatThread(props.adapter, props.firstUnreadMessageId)
 
   const draft = useChatDraft(() => props.currentUserId, () => props.threadId)
   const list = ref<HTMLElement | null>(null)
-  const following = ref(true)
+  const initialUnreadMessageId = props.firstUnreadMessageId
+  const following = ref(!initialUnreadMessageId)
   const unseenMessages = ref(false)
   let lastConfirmedRead = 0
   let markingRead = false
@@ -161,14 +163,25 @@
 
   watch(loadState, async (state) => {
     if (state !== 'ready') return
-    await scrollToLatest()
+    if (initialUnreadMessageId) {
+      await nextTick()
+      const divider = list.value?.querySelector<HTMLElement>('[data-unread-divider]')
+      if (divider && list.value) {
+        list.value.scrollTop += divider.getBoundingClientRect().top - list.value.getBoundingClientRect().top
+        trackScroll()
+      } else {
+        await scrollToLatest()
+      }
+    } else {
+      await scrollToLatest()
+    }
     observeLatest()
   })
 
   watch(
     () => messages.value.length,
     async () => {
-      if (loadingOlder.value) return
+      if (loadingOlder.value || loadState.value !== 'ready') return
       if (following.value) await scrollToLatest()
       else unseenMessages.value = true
       await nextTick()
@@ -255,9 +268,13 @@
         </p>
 
         <ul v-else class="space-y-3">
+        <template v-for="message in messages" :key="message.id">
+        <li v-if="message.id === initialUnreadMessageId" data-unread-divider class="flex items-center gap-3 text-xs font-semibold text-primary">
+          <span class="bg-primary h-px flex-1" aria-hidden="true" />
+          <span>New messages</span>
+          <span class="bg-primary h-px flex-1" aria-hidden="true" />
+        </li>
         <li
-          v-for="message in messages"
-          :key="message.id"
           :data-latest-message="message.id === messages[messages.length - 1]?.id ? '' : undefined"
           class="max-w-[85%] rounded-lg px-3 py-2"
           :class="
@@ -273,6 +290,7 @@
           </p>
           <span v-if="message.id === messages[messages.length - 1]?.id" data-message-end aria-hidden="true" class="block h-px" />
           </li>
+        </template>
         </ul>
       </template>
     </div>

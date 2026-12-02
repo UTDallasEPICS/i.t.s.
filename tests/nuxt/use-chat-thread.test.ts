@@ -46,6 +46,19 @@ function addSubscription(adapter: ChatAdapter) {
 }
 
 describe('useChatThread', () => {
+  it('loads older pages until the first unread message is available', async () => {
+    const { adapter, loadMessages } = createAdapter()
+    loadMessages.mockResolvedValueOnce({ messages: [wireMessage(5), wireMessage(6)], metadata: { hasMore: true } })
+    loadMessages.mockResolvedValueOnce({ messages: [wireMessage(3), wireMessage(4)], metadata: { hasMore: true } })
+    loadMessages.mockResolvedValueOnce({ messages: [wireMessage(1), wireMessage(2)], metadata: { hasMore: false } })
+    const thread = useChatThread(adapter, 2)
+    await thread.start()
+    expect(loadMessages).toHaveBeenNthCalledWith(2, { before: 5 })
+    expect(loadMessages).toHaveBeenNthCalledWith(3, { before: 3 })
+    expect(thread.messages.value.map(message => message.id)).toEqual([1, 2, 3, 4, 5, 6])
+    expect(thread.hasMore.value).toBe(false)
+  })
+
   it('starts listening before it loads history so nothing is missed', async () => {
     const { adapter, loadMessages } = createAdapter()
     loadMessages.mockResolvedValueOnce(page([wireMessage(2), wireMessage(1)]))

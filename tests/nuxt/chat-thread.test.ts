@@ -64,6 +64,17 @@ async function mountThread(adapter: ChatAdapter, props: Record<string, unknown> 
 }
 
 describe('ChatThread', () => {
+  it('places a stable new-messages divider before the first unread message', async () => {
+    const { adapter } = createAdapter({ loadMessages: vi.fn(async () => page([wireMessage(1), wireMessage(2), wireMessage(3)])) })
+    const mounted = await mountThread(adapter, { firstUnreadMessageId: 2 })
+    const items = mounted.findAll('[role="log"] li')
+    expect(items.map(item => item.text())).toEqual(expect.arrayContaining(['New messages']))
+    const divider = items.findIndex(item => item.text() === 'New messages')
+    expect(items[divider + 1]?.text()).toContain('message 2')
+    await mounted.setProps({ firstUnreadMessageId: null })
+    expect(mounted.text()).toContain('New messages')
+  })
+
   it('marks the latest message read only when it is fully visible in an active tab', async () => {
     let callback: IntersectionObserverCallback = () => {}
     let target: Element | undefined

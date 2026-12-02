@@ -11,7 +11,7 @@ export type ChatLoadState = 'idle' | 'loading' | 'ready' | 'error'
  * threads should recreate the caller (for example with `:key="threadId"`), which
  * also tears down the socket cleanly through `onScopeDispose`.
  */
-export function useChatThread(adapter: ChatAdapter) {
+export function useChatThread(adapter: ChatAdapter, firstUnreadMessageId?: number | null) {
   const messages = ref<ChatWireMessage[]>([])
   const loadState = ref<ChatLoadState>('idle')
   const loadError = ref('')
@@ -45,6 +45,17 @@ export function useChatThread(adapter: ChatAdapter) {
     mergeMessages(page.messages)
     historyCursor = Math.max(historyCursor, ...page.messages.map(message => message.id))
     hasMore.value = page.metadata.hasMore
+    // Load back to the unread boundary before rendering, so opening a long
+    // backlog doesn't silently skip the oldest unread messages.
+    let oldest = page.messages[0]?.id
+    while (firstUnreadMessageId && oldest && oldest > firstUnreadMessageId && hasMore.value) {
+      const previous = await adapter.loadMessages({ before: oldest })
+      mergeMessages(previous.messages)
+      hasMore.value = previous.metadata.hasMore
+      const nextOldest = previous.messages[0]?.id
+      if (!nextOldest || nextOldest >= oldest) break
+      oldest = nextOldest
+    }
   }
 
   /** Fetches the page before the oldest loaded message, for scroll-up. */

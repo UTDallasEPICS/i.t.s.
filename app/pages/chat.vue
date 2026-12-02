@@ -186,6 +186,7 @@ const conversationTitle = (thread: ConversationView) => {
               :read-only="!selected.isMember"
               :thread-id="selected.id"
               :current-user-id="currentUserId"
+              :first-unread-message-id="selected.firstUnreadMessageId"
               :mark-read="selected.isMember ? (messageId: number) => markRead(selected!.id, messageId) : undefined"
               :author-names="authorNames"
               :title="conversationTitle(selected)">

@@ -245,7 +245,10 @@ export const listConversations = async (data: ListConversationsInput): Promise<C
     .all()
 
   const membershipIds = membershipRows.map(row => row.threadId)
-  const unreadRows = db.selectDistinct({ threadId: chatThreadMessages.threadId })
+  const unreadRows = db.select({
+    threadId: chatThreadMessages.threadId,
+    firstUnreadMessageId: sql<number>`min(${chatThreadMessages.id})`,
+  })
     .from(chatThreadMessages)
     .innerJoin(chatThreadMembers, and(
       eq(chatThreadMembers.threadId, chatThreadMessages.threadId),
@@ -254,8 +257,8 @@ export const listConversations = async (data: ListConversationsInput): Promise<C
     .where(and(
       sql`${chatThreadMessages.id} > ${chatThreadMembers.lastReadMessageId}`,
       sql`${chatThreadMessages.userId} != ${data.userId}`,
-    )).all()
-  const unreadIds = new Set(unreadRows.map(row => row.threadId))
+    )).groupBy(chatThreadMessages.threadId).all()
+  const firstUnreadByThread = new Map(unreadRows.map(row => [row.threadId, row.firstUnreadMessageId]))
 
   const threads = db.select({ thread: chatThreads, projectName: project.name, organizationName: organization.name })
     .from(chatThreads)
@@ -301,7 +304,8 @@ export const listConversations = async (data: ListConversationsInput): Promise<C
       closedAt: thread.closedAt ? new Date(thread.closedAt).toISOString() : null,
       members: participants.map(({ id, name, organizationName }) => ({ id, name, organizationName })),
       isMember: participants.some(member => member.id === data.userId),
-      hasUnread: unreadIds.has(thread.id),
+      hasUnread: firstUnreadByThread.has(thread.id),
+      firstUnreadMessageId: firstUnreadByThread.get(thread.id) ?? null,
       latestMessage: latestMsg ? {
         id: latestMsg.id,
         plainTextBody: latestMsg.plainTextBody,
