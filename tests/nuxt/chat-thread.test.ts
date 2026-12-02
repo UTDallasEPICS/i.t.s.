@@ -63,7 +63,143 @@ async function mountThread(adapter: ChatAdapter, props: Record<string, unknown> 
   return wrapper
 }
 
+function mockReadVisibility() {
+  let callback: IntersectionObserverCallback = () => {}
+  let target: Element | undefined
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(next: IntersectionObserverCallback) { callback = next }
+    observe(element: Element) { target = element }
+    disconnect() {}
+  })
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  return {
+    visibility,
+    notify(visible = true) {
+      callback([{ target, isIntersecting: visible, intersectionRatio: visible ? 1 : 0 } as IntersectionObserverEntry], {} as IntersectionObserver)
+    },
+  }
+}
+
 describe('ChatThread', () => {
+  it('retries a rejected read after three seconds and stops after success', async () => {
+    const observer = mockReadVisibility()
+    const markRead = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined)
+    try {
+      await mountThread(createAdapter().adapter, { markRead })
+      vi.useFakeTimers()
+      observer.notify()
+      await flushPromises()
+      expect(markRead).toHaveBeenCalledExactlyOnceWith(1)
+      await vi.advanceTimersByTimeAsync(2999)
+      expect(markRead).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(markRead).toHaveBeenCalledTimes(2)
+      expect(markRead).toHaveBeenLastCalledWith(1)
+      observer.notify()
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(markRead).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it.each(['hidden', 'not visible', 'unmounted'])('does not retry a failed read when %s', async (guard) => {
+    const observer = mockReadVisibility()
+    const markRead = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined)
+    try {
+      const mounted = await mountThread(createAdapter().adapter, { markRead })
+      vi.useFakeTimers()
+      observer.notify()
+      await flushPromises()
+      if (guard === 'hidden') observer.visibility.mockReturnValue('hidden')
+      else if (guard === 'not visible') observer.notify(false)
+      else {
+        const clearTimer = vi.spyOn(globalThis, 'clearTimeout')
+        mounted.unmount()
+        wrapper = undefined
+        expect(clearTimer).toHaveBeenCalled()
+      }
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(markRead).toHaveBeenCalledExactlyOnceWith(1)
+      if (guard !== 'unmounted') {
+        observer.visibility.mockReturnValue('visible')
+        observer.notify()
+        await flushPromises()
+        expect(markRead).toHaveBeenCalledTimes(2)
+      }
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('marks a newer visible message after the pending read completes', async () => {
+    const observer = mockReadVisibility()
+    let finish!: () => void
+    const markRead = vi.fn().mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve })).mockResolvedValue(undefined)
+    const subscription = createAdapter()
+    try {
+      await mountThread(subscription.adapter, { markRead })
+      observer.notify()
+      subscription.handlers?.onMessage(wireMessage(2))
+      await flushPromises()
+      observer.notify()
+      expect(markRead).toHaveBeenCalledExactlyOnceWith(1)
+      finish()
+      await flushPromises()
+      expect(markRead.mock.calls).toEqual([[1], [2]])
+    } finally {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('observes the new latest message during an older load even if that load fails, without moving the reader', async () => {
+    const observer = mockReadVisibility()
+    let rejectOlder!: (error: Error) => void
+    const loadMessages = vi.fn<ChatAdapter['loadMessages']>()
+      .mockResolvedValueOnce({ messages: [wireMessage(10)], metadata: { hasMore: true } })
+      .mockImplementationOnce(() => new Promise((_, reject) => { rejectOlder = reject }))
+    const subscription = createAdapter({ loadMessages })
+    const markRead = vi.fn(async () => {})
+    try {
+      wrapper = await mountSuspended(ChatThread, {
+        props: { adapter: subscription.adapter, markRead },
+      })
+      await flushPromises()
+      const log = wrapper.get<HTMLElement>('[role="log"]')
+      Object.defineProperties(log.element, {
+        scrollHeight: { value: 1500, configurable: true },
+        clientHeight: { value: 300, configurable: true },
+      })
+      log.element.scrollTop = 200
+      await log.trigger('scroll')
+      // Invoke the same click handler directly so the expected pagination error
+      // is consumed by this test rather than escaping the button's emitted event.
+      const loading = (wrapper.vm as unknown as { loadOlderMessages: () => Promise<void> }).loadOlderMessages()
+      const rejected = expect(loading).rejects.toThrow('Older history unavailable')
+      expect(loadMessages).toHaveBeenLastCalledWith({ before: 10 })
+      subscription.handlers?.onMessage(wireMessage(11))
+      await flushPromises()
+      expect(log.element.scrollTop).toBe(200)
+      expect(wrapper.text()).not.toContain('New messages ↓')
+      const failure = new Error('Older history unavailable')
+      rejectOlder(failure)
+      await rejected
+      await flushPromises()
+      expect(log.element.scrollTop).toBe(200)
+      observer.notify()
+      await flushPromises()
+      expect(markRead).toHaveBeenCalledExactlyOnceWith(11)
+    } finally {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('places a stable new-messages divider before the first unread message', async () => {
     const { adapter } = createAdapter({ loadMessages: vi.fn(async () => page([wireMessage(1), wireMessage(2), wireMessage(3)])) })
     const mounted = await mountThread(adapter, { firstUnreadMessageId: 2 })

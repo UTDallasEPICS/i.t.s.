@@ -26,6 +26,7 @@ export function useChatThread(adapter: ChatAdapter, firstUnreadMessageId?: numbe
   let historyCursor = 0
   let resyncPending = false
   let resyncing = false
+  let loadGeneration = 0
 
   const lastMessageId = computed(() => messages.value[messages.value.length - 1]?.id ?? 0)
 
@@ -40,8 +41,9 @@ export function useChatThread(adapter: ChatAdapter, firstUnreadMessageId?: numbe
     messages.value = [...messages.value, ...fresh].sort((a, b) => a.id - b.id)
   }
 
-  async function loadHistory() {
+  async function loadHistory(generation: number) {
     const page = await adapter.loadMessages()
+    if (generation !== loadGeneration) return
     mergeMessages(page.messages)
     historyCursor = Math.max(historyCursor, ...page.messages.map(message => message.id))
     hasMore.value = page.metadata.hasMore
@@ -49,7 +51,9 @@ export function useChatThread(adapter: ChatAdapter, firstUnreadMessageId?: numbe
     // backlog doesn't silently skip the oldest unread messages.
     let oldest = page.messages[0]?.id
     while (firstUnreadMessageId && oldest && oldest > firstUnreadMessageId && hasMore.value) {
+      if (generation !== loadGeneration) return
       const previous = await adapter.loadMessages({ before: oldest })
+      if (generation !== loadGeneration) return
       mergeMessages(previous.messages)
       hasMore.value = previous.metadata.hasMore
       const nextOldest = previous.messages[0]?.id
@@ -78,10 +82,12 @@ export function useChatThread(adapter: ChatAdapter, firstUnreadMessageId?: numbe
 
   /** Only HTTP history advances this cursor: a newer live event may hide a gap. */
   async function catchUp() {
+    const generation = loadGeneration
     // Bound each batch, not the total gap: live traffic can leave this cursor far behind.
     for (let page = 0; page < 100 && historyLoaded; page += 1) {
       const cursor = historyCursor || undefined
       const result = await adapter.loadMessages(cursor === undefined ? undefined : { after: cursor })
+      if (generation !== loadGeneration) return false
       mergeMessages(result.messages)
       historyCursor = Math.max(historyCursor, ...result.messages.map(message => message.id))
 
@@ -134,15 +140,19 @@ export function useChatThread(adapter: ChatAdapter, firstUnreadMessageId?: numbe
 
     loadState.value = 'loading'
     loadError.value = ''
+    const generation = ++loadGeneration
 
     connect()
 
     try {
-      await loadHistory()
+      await loadHistory(generation)
+      if (generation !== loadGeneration) return
       historyLoaded = true
       if (resyncPending) await resync()
+      if (generation !== loadGeneration) return
       loadState.value = 'ready'
     } catch {
+      if (generation !== loadGeneration) return
       stop()
       loadState.value = 'error'
       loadError.value = 'We could not load this conversation. Please try again.'
@@ -174,6 +184,7 @@ export function useChatThread(adapter: ChatAdapter, firstUnreadMessageId?: numbe
   }
 
   function stop() {
+    loadGeneration += 1
     historyLoaded = false
     resyncPending = false
     unsubscribe?.()

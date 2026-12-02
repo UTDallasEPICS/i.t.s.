@@ -123,8 +123,9 @@ async function joinConversation() {
 const formActionError = joinError
 
 async function markRead(threadId: number, messageId: number) {
-  await $fetch(`/api/chat/threads/${threadId}/read`, { method: 'POST', body: { messageId } })
-  await refresh()
+  await $fetch(`/api/chat/threads/${threadId}/read`, { method: 'POST', body: { messageId }, timeout: 10_000 })
+  // The read is acknowledged; sidebar recovery must not block later read updates.
+  void refresh().catch(() => {})
 }
 
 async function onConversationCreated(threadId: number) {

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
+import { effectScope } from 'vue'
 import { useChatThread } from '../../app/composables/useChatThread'
 import type { ChatAdapter, ChatMessagePage, ChatSubscriptionHandlers } from '../../app/types/chat'
 import type { ChatWireMessage } from '../../shared/types/chat'
@@ -46,6 +47,56 @@ function addSubscription(adapter: ChatAdapter) {
 }
 
 describe('useChatThread', () => {
+  it.each([
+    ['stop', 'resolve'], ['stop', 'reject'], ['dispose', 'resolve'], ['dispose', 'reject'],
+  ])('invalidates deferred unread backfill on %s (%s) without more requests or state revival', async (action, outcome) => {
+    const { adapter, loadMessages } = createAdapter()
+    loadMessages.mockResolvedValueOnce({ messages: [wireMessage(5)], metadata: { hasMore: true } })
+    let finish!: (value: ChatMessagePage) => void
+    let fail!: (error: Error) => void
+    loadMessages.mockReturnValueOnce(new Promise((resolve, reject) => { finish = resolve; fail = reject }))
+    const subscription = addSubscription(adapter)
+    const scope = effectScope()
+    const thread = scope.run(() => useChatThread(adapter, 1))!
+    const starting = thread.start()
+    await Promise.resolve()
+    expect(loadMessages).toHaveBeenCalledTimes(2)
+    if (action === 'stop') thread.stop()
+    else scope.stop()
+    if (outcome === 'resolve') finish({ messages: [wireMessage(3)], metadata: { hasMore: true } })
+    else fail(new Error('stale failure'))
+    await starting
+    expect(loadMessages).toHaveBeenCalledTimes(2)
+    expect(thread.messages.value.map(message => message.id)).toEqual([5])
+    expect(thread.loadState.value).not.toBe('ready')
+    expect(thread.loadState.value).not.toBe('error')
+    expect(thread.loadError.value).toBe('')
+    expect(subscription.unsubscribe).toHaveBeenCalledOnce()
+    scope.stop()
+  })
+
+  it.each(['resolve', 'reject'])('ignores a stopped initial response (%s) while a retry succeeds', async (outcome) => {
+    const { adapter, loadMessages } = createAdapter()
+    let finish!: (value: ChatMessagePage) => void
+    let fail!: (error: Error) => void
+    loadMessages.mockReturnValueOnce(new Promise((resolve, reject) => { finish = resolve; fail = reject }))
+    loadMessages.mockResolvedValueOnce(page([wireMessage(1)]))
+    const subscription = addSubscription(adapter)
+    const thread = useChatThread(adapter, 1)
+    const starting = thread.start()
+    thread.stop()
+    await thread.retry()
+    if (outcome === 'resolve') finish({ messages: [wireMessage(5)], metadata: { hasMore: true } })
+    else fail(new Error('stale failure'))
+    await starting
+    expect(loadMessages).toHaveBeenCalledTimes(2)
+    expect(thread.messages.value.map(message => message.id)).toEqual([1])
+    expect(thread.loadState.value).toBe('ready')
+    expect(thread.loadError.value).toBe('')
+    expect(subscription.unsubscribe).toHaveBeenCalledOnce()
+    thread.stop()
+  })
+
   it('loads older pages until the first unread message is available', async () => {
     const { adapter, loadMessages } = createAdapter()
     loadMessages.mockResolvedValueOnce({ messages: [wireMessage(5), wireMessage(6)], metadata: { hasMore: true } })

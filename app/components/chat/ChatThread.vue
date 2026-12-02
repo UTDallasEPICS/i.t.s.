@@ -181,9 +181,11 @@
   watch(
     () => messages.value.length,
     async () => {
-      if (loadingOlder.value || loadState.value !== 'ready') return
-      if (following.value) await scrollToLatest()
-      else unseenMessages.value = true
+      if (loadState.value !== 'ready') return
+      if (!loadingOlder.value) {
+        if (following.value) await scrollToLatest()
+        else unseenMessages.value = true
+      }
       await nextTick()
       observeLatest()
     }
