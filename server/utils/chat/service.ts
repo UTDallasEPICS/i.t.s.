@@ -129,7 +129,11 @@ export const joinConversation = async (data: JoinConversationInput): Promise<Res
     return { ok: false, error: 'thread-not-found' }
   }
 
-  db.insert(chatThreadMembers).values({ threadId: data.threadId, userId: data.userId }).onConflictDoNothing().run()
+  db.insert(chatThreadMembers).values({
+    threadId: data.threadId,
+    userId: data.userId,
+    lastReadMessageId: sql`(SELECT COALESCE(MAX(id), 0) FROM chat_thread_messages WHERE thread_id = ${data.threadId})`,
+  }).onConflictDoNothing().run()
 
   try {
     await emitChatMemberJoined(data.userId, data.threadId)
@@ -236,11 +240,25 @@ type ListConversationsInput = {
 export const listConversations = async (data: ListConversationsInput): Promise<ConversationView[]> => {
   const orgId = await getUserOrgId(data.userId)
 
-  const membershipRows = db.select({ threadId: chatThreadMembers.threadId }).from(chatThreadMembers)
+  const membershipRows = db.select({ threadId: chatThreadMembers.threadId, lastReadMessageId: chatThreadMembers.lastReadMessageId }).from(chatThreadMembers)
     .where(eq(chatThreadMembers.userId, data.userId))
     .all()
 
   const membershipIds = membershipRows.map(row => row.threadId)
+  const unreadRows = db.select({
+    threadId: chatThreadMessages.threadId,
+    firstUnreadMessageId: sql<number>`min(${chatThreadMessages.id})`,
+  })
+    .from(chatThreadMessages)
+    .innerJoin(chatThreadMembers, and(
+      eq(chatThreadMembers.threadId, chatThreadMessages.threadId),
+      eq(chatThreadMembers.userId, data.userId),
+    ))
+    .where(and(
+      sql`${chatThreadMessages.id} > ${chatThreadMembers.lastReadMessageId}`,
+      sql`${chatThreadMessages.userId} != ${data.userId}`,
+    )).groupBy(chatThreadMessages.threadId).all()
+  const firstUnreadByThread = new Map(unreadRows.map(row => [row.threadId, row.firstUnreadMessageId]))
 
   const threads = db.select({ thread: chatThreads, projectName: project.name, organizationName: organization.name })
     .from(chatThreads)
@@ -286,6 +304,8 @@ export const listConversations = async (data: ListConversationsInput): Promise<C
       closedAt: thread.closedAt ? new Date(thread.closedAt).toISOString() : null,
       members: participants.map(({ id, name, organizationName }) => ({ id, name, organizationName })),
       isMember: participants.some(member => member.id === data.userId),
+      hasUnread: firstUnreadByThread.has(thread.id),
+      firstUnreadMessageId: firstUnreadByThread.get(thread.id) ?? null,
       latestMessage: latestMsg ? {
         id: latestMsg.id,
         plainTextBody: latestMsg.plainTextBody,

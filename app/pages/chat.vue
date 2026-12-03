@@ -51,7 +51,7 @@ watch(selectedId, () => {
 let unsubscribeEvents: (() => void) | undefined
 onMounted(() => {
   unsubscribeEvents = subscribeSessionChatEvents((frame) => {
-    if (frame.type === 'ready' || frame.type === 'message.created' || frame.type === 'thread.created') {
+    if (frame.type === 'ready' || frame.type === 'message.created' || frame.type === 'thread.created' || frame.type === 'read.updated') {
       void refresh()
     }
   })
@@ -122,6 +122,12 @@ async function joinConversation() {
 
 const formActionError = joinError
 
+async function markRead(threadId: number, messageId: number) {
+  await $fetch(`/api/chat/threads/${threadId}/read`, { method: 'POST', body: { messageId }, timeout: 10_000 })
+  // The read is acknowledged; sidebar recovery must not block later read updates.
+  void refresh().catch(() => {})
+}
+
 async function onConversationCreated(threadId: number) {
   activeTab.value = 'mine'
   await refresh()
@@ -181,6 +187,8 @@ const conversationTitle = (thread: ConversationView) => {
               :read-only="!selected.isMember"
               :thread-id="selected.id"
               :current-user-id="currentUserId"
+              :first-unread-message-id="selected.firstUnreadMessageId"
+              :mark-read="selected.isMember ? (messageId: number) => markRead(selected!.id, messageId) : undefined"
               :author-names="authorNames"
               :title="conversationTitle(selected)">
               <template #read-only-action>

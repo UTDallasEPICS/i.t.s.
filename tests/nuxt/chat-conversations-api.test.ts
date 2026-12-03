@@ -9,6 +9,7 @@ import create from '../../server/api/chat/conversations/index.post'
 import join from '../../server/api/chat/conversations/[threadId]/join.post'
 import history from '../../server/api/chat/threads/[threadId]/messages.get'
 import send from '../../server/api/chat/threads/[threadId]/messages.post'
+import markRead from '../../server/api/chat/threads/[threadId]/read.post'
 import { emitChatMemberJoined } from '../../server/utils/chat/events'
 
 vi.mock('../../server/utils/db', async () => {
@@ -37,6 +38,7 @@ function request(path: string, userId: string, method = 'GET', body?: unknown) {
   router.post('/api/chat/conversations/:threadId/join', join)
   router.get('/api/chat/threads/:threadId/messages', history)
   router.post('/api/chat/threads/:threadId/messages', send)
+  router.post('/api/chat/threads/:threadId/read', markRead)
   app.use(router)
   return toWebHandler(app)(new Request(`http://localhost${path}`, {
     method, ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
@@ -65,6 +67,37 @@ beforeEach(() => {
 const payload = { projectId: 1, memberIds: ['partner'], message: 'Hello' }
 
 describe('partner conversations', () => {
+  it('tracks unread messages per member, advances monotonically, and rejects nonmembers and foreign messages', async () => {
+    const { thread } = await (await request('/api/chat/conversations', 'npts', 'POST', payload)).json()
+    const path = `/api/chat/threads/${thread.id}/read`
+    const initial = db.select().from(chatThreadMessages).all()[0]!
+    expect(await (await request('/api/chat/conversations', 'partner')).json()).toMatchObject([{ hasUnread: true }])
+    expect(await (await request('/api/chat/conversations', 'partner')).json()).toMatchObject([{ firstUnreadMessageId: initial.id }])
+    expect(await (await request('/api/chat/conversations', 'npts')).json()).toMatchObject([{ hasUnread: false }])
+    expect((await request(path, 'peer', 'POST', { messageId: initial.id })).status).toBe(404)
+    expect((await request(path, 'partner', 'POST', { messageId: 99999 })).status).toBe(404)
+    expect((await request(path, 'partner', 'POST', { messageId: initial.id })).status).toBe(200)
+    expect(await (await request('/api/chat/conversations', 'partner')).json()).toMatchObject([{ hasUnread: false }])
+    await request(`/api/chat/threads/${thread.id}/messages`, 'npts', 'POST', { plainTextBody: 'New' })
+    await request(`/api/chat/threads/${thread.id}/messages`, 'partner', 'POST', { plainTextBody: 'Mine' })
+    const latest = db.select().from(chatThreadMessages).all().at(-1)!
+    expect(await (await request('/api/chat/conversations', 'partner')).json()).toMatchObject([{ hasUnread: true }])
+    await request(path, 'partner', 'POST', { messageId: latest.id })
+    const older = await (await request(path, 'partner', 'POST', { messageId: initial.id })).json()
+    expect(older.lastReadMessageId).toBe(latest.id)
+    expect(await (await request('/api/chat/conversations', 'partner')).json()).toMatchObject([{ hasUnread: false }])
+  })
+
+  it('starts a joining member at the latest message without resetting an existing member', async () => {
+    const { thread } = await (await request('/api/chat/conversations', 'npts', 'POST', payload)).json()
+    const joinPath = `/api/chat/conversations/${thread.id}/join`
+    await request(joinPath, 'other-npts', 'POST')
+    expect(await (await request('/api/chat/conversations', 'other-npts')).json()).toMatchObject([{ hasUnread: false }])
+    await request(`/api/chat/threads/${thread.id}/messages`, 'partner', 'POST', { plainTextBody: 'After joining' })
+    await request(joinPath, 'other-npts', 'POST')
+    expect(await (await request('/api/chat/conversations', 'other-npts')).json()).toMatchObject([{ hasUnread: true }])
+  })
+
   it('creates channels independently and reuses group DMs while sending the new message', async () => {
     const first = await (await request('/api/chat/conversations', 'npts', 'POST', payload)).json()
     const next = await (await request('/api/chat/conversations', 'npts', 'POST', { ...payload, message: 'Again' })).json()
