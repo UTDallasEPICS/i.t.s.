@@ -75,6 +75,7 @@ beforeEach(() => {
       { id: 'b', name: 'Bob', email: 'b@example.com', orgId: 'org-b' },
       { id: 'npts', name: 'NPTS', email: 'n@example.com', orgId: null },
       { id: 'empty', name: 'Empty', email: 'e@example.com', orgId: 'empty' },
+      { id: 'archived', name: 'Archived', email: 'archived@example.com', orgId: 'org-a', isArchived: true },
     ])
     .run()
   db.insert(project)
@@ -131,6 +132,7 @@ describe('shared ticket reads', () => {
     expect((await chatRequest(1, 'b')).status).toBe(404)
     expect(db.select().from(chatThreads).all()).toHaveLength(0)
     const first = await (await chatRequest(1, 'a')).json()
+    expect(db.select().from(chatThreadMembers).all().map(member => member.userId).sort()).toEqual(['a', 'colleague'])
     const second = await (await chatRequest(1, 'colleague')).json()
     const admin = await (await chatRequest(1, 'npts')).json()
     expect(second.threadId).toBe(first.threadId)

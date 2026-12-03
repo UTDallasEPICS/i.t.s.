@@ -188,12 +188,16 @@ const conversationTitle = (thread: ConversationView) => {
                 <UButton type="button" :loading="joining" @click="joinConversation">Join conversation</UButton>
               </template>
               <template #details>
-                <TicketCard v-if="selected.linkedTicketId" :key="selected.linkedTicketId" :ticket-id="selected.linkedTicketId" />
-                <UEmpty v-else icon="i-lucide-ticket" title="No linked ticket" description="Create a ticket for your project." variant="naked" size="sm">
-                  <template #actions>
-                    <UButton :to="{ path: '/tickets/new', query: { projectId: String(selected.projectId) } }">Create ticket</UButton>
+                <UTabs :items="[{ label: 'Ticket', value: 'ticket', slot: 'ticket' }]" default-value="ticket" class="w-full">
+                  <template #ticket>
+                    <TicketCard v-if="selected.linkedTicketId" :key="selected.linkedTicketId" :ticket-id="selected.linkedTicketId" />
+                    <UEmpty v-else icon="i-lucide-ticket" title="No linked ticket" description="Create a ticket for your project." variant="naked" size="sm">
+                      <template #actions>
+                        <UButton :to="{ path: '/tickets/new', query: { projectId: String(selected.projectId) } }">Create ticket</UButton>
+                      </template>
+                    </UEmpty>
                   </template>
-                </UEmpty>
+                </UTabs>
               </template>
             </ChatThread>
           </div>

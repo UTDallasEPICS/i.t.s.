@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
 import { createError, defineEventHandler, getRouterParam } from 'h3'
-import { chatThreadMembers, chatThreads, tickets } from '../../../db/schema'
+import { chatThreadMembers, chatThreads, project, tickets, user } from '../../../db/schema'
 import { emitChatMemberJoined, emitChatThreadCreated } from '../../../utils/chat/events'
 import { db } from '../../../utils/db'
 import { parseTicketId, readAccessibleTicket, requireTicketUser } from '../../../utils/ticket-access'
@@ -20,17 +20,21 @@ export default defineEventHandler(async (event) => {
       thread = tx.insert(chatThreads).values({ projectId: ticket.projectId, name: `Ticket #${ticket.id}: ${ticket.title}` }).returning().get()
       tx.update(tickets).set({ chatThreadId: thread.id }).where(eq(tickets.id, ticket.id)).run()
     }
-    const joined = tx.insert(chatThreadMembers).values({ threadId: thread.id, userId: currentUser.id })
-      .onConflictDoNothing().run().changes > 0
-    return { thread, userId: currentUser.id, created, joined }
+    const partnerMembers = created ? tx.select({ id: user.id }).from(user)
+      .innerJoin(project, eq(project.projectPartnerId, user.orgId))
+      .where(and(eq(project.id, ticket.projectId), eq(user.isArchived, false))).all().map(member => member.id) : []
+    const members = [...new Set([currentUser.id, ...partnerMembers])]
+    const joined = members.filter(userId => tx.insert(chatThreadMembers).values({ threadId: thread.id, userId })
+      .onConflictDoNothing().run().changes > 0)
+    return { thread, created, joined }
   }, { behavior: 'immediate' })
 
   if (result.created) {
-    try { await emitChatThreadCreated(result.thread, [result.userId]) }
+    try { await emitChatThreadCreated(result.thread, result.joined) }
     catch (error) { console.error('[chat] failed to emit thread-created', error) }
   }
-  if (result.joined) {
-    try { await emitChatMemberJoined(result.userId, result.thread.id) }
+  for (const userId of result.joined) {
+    try { await emitChatMemberJoined(userId, result.thread.id) }
     catch (error) { console.error('[chat] failed to emit member-joined', error) }
   }
   return { threadId: result.thread.id }

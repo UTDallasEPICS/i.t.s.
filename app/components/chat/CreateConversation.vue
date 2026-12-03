@@ -63,7 +63,6 @@ const memberOptions = computed(() =>
 
 const canCreate = computed(() =>
   !!projectId.value &&
-  memberIds.value.length > 0 &&
   !!message.value.trim() &&
   message.value.length <= CHAT_MESSAGE_MAX_LENGTH
 )
@@ -162,6 +161,7 @@ async function createConversation() {
         />
         <fieldset>
           <legend class="mb-2 text-sm font-medium">Members</legend>
+          <p class="text-muted mb-2 text-xs">All active members of the project's partner organization are added automatically.</p>
           <USelectMenu
             v-model="memberIds"
             :items="memberOptions"

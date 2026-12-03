@@ -60,6 +60,7 @@ beforeEach(() => {
     { id: 'partner', name: 'Partner', email: 'partner@example.com', orgId: 'org' },
     { id: 'peer', name: 'Peer', email: 'peer@example.com', orgId: 'org' },
     { id: 'outsider', name: 'Other', email: 'outsider@example.com', orgId: 'other' },
+    { id: 'archived', name: 'Archived', email: 'archived@example.com', orgId: 'org', isArchived: true },
   ]).run()
 })
 
@@ -85,6 +86,8 @@ describe('partner conversations', () => {
     expect(next.thread.id).toBe(first.thread.id)
     expect(channel.thread.id).not.toBe(first.thread.id)
     expect(db.select().from(chatThreadMessages).all()).toHaveLength(3)
+    const members = db.select().from(chatThreadMembers).all().filter(member => member.threadId === first.thread.id).map(member => member.userId)
+    expect(members.sort()).toEqual(['npts', 'partner', 'peer'])
   })
 
   it('prevents partners from creating and rejects cross-organization members', async () => {
@@ -104,7 +107,8 @@ describe('partner conversations', () => {
     const { thread } = await (await request('/api/chat/conversations', 'npts', 'POST', payload)).json()
     const path = `/api/chat/threads/${thread.id}/messages`
     expect((await request(path, 'other-npts')).status).toBe(200)
-    expect((await request(path, 'peer')).status).toBe(404)
+    expect((await request(path, 'peer')).status).toBe(200)
+    expect((await request(path, 'outsider')).status).toBe(404)
     expect((await request(path, 'other-npts', 'POST', { plainTextBody: 'Reply' })).status).toBe(404)
     expect((await request(`/api/chat/conversations/${thread.id}/join`, 'peer', 'POST')).status).toBe(403)
     expect((await request(`/api/chat/conversations/${thread.id}/join`, 'other-npts', 'POST')).status).toBe(200)
@@ -116,7 +120,7 @@ describe('partner conversations', () => {
 
   it('lists only memberships for partners but allows NPTS to discover all', async () => {
     await request('/api/chat/conversations', 'npts', 'POST', payload)
-    expect(await (await request('/api/chat/conversations', 'peer')).json()).toEqual([])
+    expect(await (await request('/api/chat/conversations', 'peer')).json()).toHaveLength(1)
     expect(await (await request('/api/chat/conversations', 'outsider')).json()).toEqual([])
     expect(await (await request('/api/chat/conversations', 'partner')).json()).toHaveLength(1)
     expect(await (await request('/api/chat/conversations', 'other-npts')).json()).toMatchObject([{ isMember: false }])
