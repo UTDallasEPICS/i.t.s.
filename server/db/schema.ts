@@ -94,10 +94,12 @@ export const tickets = sqliteTable('tickets', {
   description: text('description').notNull(),
   timestamp: text('timestamp').notNull(),
   githubIssueId: text('githubIssueId'),
+  chatThreadId: integer('chatThreadId').references(() => chatThreads.id, { onDelete: 'set null' }),
 }, (table) => [
   index('tickets_projectId_idx').on(table.projectId),
   index('tickets_userId_idx').on(table.userId),
   uniqueIndex('tickets_githubIssueId_unique').on(table.githubIssueId),
+  uniqueIndex('tickets_chatThreadId_unique').on(table.chatThreadId),
 ])
 
 export const chatThreads = sqliteTable('chat_threads', {

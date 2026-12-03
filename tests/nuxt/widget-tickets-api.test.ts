@@ -108,6 +108,7 @@ describe('POST /api/widget/tickets', () => {
         status: 'open',
         timestamp: expect.any(String),
         githubIssueId: '42',
+        chatThreadId: null,
       },
     ])
     // The issue goes to the project repository, same as partner tickets.
