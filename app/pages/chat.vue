@@ -8,6 +8,7 @@ import { authClient } from '../utils/auth-client'
 import ConversationList from '../components/chat/ConversationList.vue'
 import CreateConversation from '../components/chat/CreateConversation.vue'
 import ChatThread from '../components/chat/ChatThread.vue'
+import ParticipantsPanel from '../components/chat/ParticipantsPanel.vue'
 
 const { data: session } = await authClient.useSession(useFetch)
 const currentUser = computed(() => session.value?.user)
@@ -188,7 +189,7 @@ const conversationTitle = (thread: ConversationView) => {
                 <UButton type="button" :loading="joining" @click="joinConversation">Join conversation</UButton>
               </template>
               <template #details>
-                <UTabs :items="[{ label: 'Ticket', value: 'ticket', slot: 'ticket' }]" default-value="ticket" class="w-full">
+                <UTabs :items="[{ label: 'Ticket', value: 'ticket', slot: 'ticket' }, { label: 'Participants', value: 'participants', slot: 'participants' }]" default-value="ticket" class="w-full">
                   <template #ticket>
                     <TicketCard v-if="selected.linkedTicketId" :key="selected.linkedTicketId" :ticket-id="selected.linkedTicketId" />
                     <UEmpty v-else icon="i-lucide-ticket" title="No linked ticket" description="Create a ticket for your project." variant="naked" size="sm">
@@ -196,6 +197,9 @@ const conversationTitle = (thread: ConversationView) => {
                         <UButton :to="{ path: '/tickets/new', query: { projectId: String(selected.projectId) } }">Create ticket</UButton>
                       </template>
                     </UEmpty>
+                  </template>
+                  <template #participants>
+                    <ParticipantsPanel :thread-id="selected.id" :members="selected.members" :is-member="selected.isMember" :closed="!!selected.closedAt" @updated="refresh()" />
                   </template>
                 </UTabs>
               </template>
