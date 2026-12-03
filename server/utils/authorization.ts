@@ -1,10 +1,12 @@
 import { eq } from 'drizzle-orm'
 import { db } from './db'
 import { user, project } from '../db/schema'
+import { isAdminRole } from '#shared/utils/roles'
 
-// orgId is null for admin users
+// orgId is null for admin users. The rule itself lives in shared/ so the
+// client can apply the same check to the session user.
 export function isAdmin(orgId: string | null): orgId is null {
-  return orgId === null
+  return isAdminRole(orgId)
 }
 
 export async function getUserOrgId(userId: string) {
