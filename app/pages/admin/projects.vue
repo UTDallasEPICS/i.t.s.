@@ -1,10 +1,52 @@
 <script setup lang="ts">
+  import { onClickOutside } from '@vueuse/core'
   definePageMeta({
     middleware: 'npts',
   })
 
   // Fetch all projects from the Admin API
   const { data: projects, status, error, refresh } = await useFetch('/api/npts/projects')
+  const { data: organizations, refresh: refreshOrganizations } =
+    await useFetch('/api/organizations')
+  const { data: users, refresh: refreshUsers } = await useFetch('/api/users')
+  // Refresh all data used by project management and search
+  async function refreshAll() {
+    await Promise.all([refresh(), refreshOrganizations(), refreshUsers()])
+  }
+  const searchQuery = ref('')
+  const searchOpen = ref(false)
+  // Close the search dropdown when clicking outside
+  const searchContainer = ref<HTMLElement | null>(null)
+
+  onClickOutside(searchContainer, () => {
+    searchOpen.value = false
+  })
+  const searchResults = computed(() => {
+    const query = searchQuery.value.trim().toLowerCase()
+
+    if (!query) return []
+
+    return (projects.value ?? []).filter((project) => {
+      // Match project name
+      const matchesProject = project.name.toLowerCase().includes(query)
+
+      // Match the attached organization
+      const matchesOrganization = (organizations.value ?? []).some(
+        (org) => org.id === project.projectPartnerId && org.name.toLowerCase().includes(query)
+      )
+
+      // Match active partners belonging to the attached organization
+      const matchesPartner = (users.value ?? []).some(
+        (user) =>
+          user.orgId === project.projectPartnerId &&
+          !user.isArchived &&
+          user.name?.toLowerCase().includes(query)
+      )
+
+      return matchesProject || matchesOrganization || matchesPartner
+    })
+  })
+
   // Controls whether the project creation modal is open
   const showCreateModal = ref(false)
   // Track the project being edited
@@ -16,15 +58,22 @@
     selectedProjectId.value = projectId
     showEditModal.value = true
   }
-  // Close the modal and refresh the project list
+  // Open the selected project and reset the search
+  function selectSearchResult(projectId: number) {
+    openEditModal(projectId)
+    searchOpen.value = false
+    searchQuery.value = ''
+  }
+  // Close the modal and refresh all data
   async function handleProjectCreated() {
     showCreateModal.value = false
-    await refresh()
+    await refreshAll()
   }
-  // Close the edit modal and refresh the project list
+
+  // Close the edit modal and refresh all data
   async function handleProjectUpdated() {
     showEditModal.value = false
-    await refresh()
+    await refreshAll()
   }
 </script>
 
@@ -41,7 +90,7 @@
       </div>
 
       <div class="flex gap-3">
-        <UButton variant="outline" :disabled="status === 'pending'" @click="refresh()">
+        <UButton variant="outline" :disabled="status === 'pending'" @click="refreshAll()">
           Refresh
         </UButton>
 
@@ -49,6 +98,48 @@
       </div>
     </div>
 
+    <!-- Project Search -->
+    <!-- Project Search -->
+    <div ref="searchContainer" class="relative mb-6">
+      <UInput
+        v-model="searchQuery"
+        icon="i-lucide-search"
+        placeholder="Search by project, organization, or partner name..."
+        size="lg"
+        class="w-full"
+        @focus="searchOpen = true"
+        @input="searchOpen = true"
+        @keydown.esc="searchOpen = false"
+      />
+
+      <!-- Search Results -->
+      <div
+        v-if="searchOpen && searchQuery.trim()"
+        class="border-default bg-default absolute z-20 mt-2 w-full rounded-lg border shadow-lg"
+      >
+        <div v-if="searchResults.length === 0" class="text-muted p-4 text-sm">
+          No matching projects found.
+        </div>
+
+        <div v-else class="max-h-80 overflow-y-auto">
+          <button
+            v-for="project in searchResults"
+            :key="project.id"
+            type="button"
+            class="border-default hover:bg-elevated flex w-full cursor-pointer items-center gap-3 border-b p-4 text-left last:border-b-0"
+            @click="selectSearchResult(project.id)"
+          >
+            <UIcon name="i-lucide-folder" class="text-muted size-5" />
+
+            <span class="flex-1 font-medium">
+              {{ project.name }}
+            </span>
+
+            <UIcon name="i-lucide-chevron-right" class="text-muted size-4" />
+          </button>
+        </div>
+      </div>
+    </div>
     <!-- Loading and error states -->
     <p v-if="status === 'pending' || status === 'idle'">Loading projects...</p>
 
