@@ -64,6 +64,14 @@ async function mountThread(adapter: ChatAdapter, props: Record<string, unknown> 
 }
 
 describe('ChatThread', () => {
+  it('opens the panel by default when requested and lets the user close it', async () => {
+    const { adapter } = createAdapter()
+    const mounted = await mountThread(adapter, { panelOpenByDefault: true })
+    expect(mounted.get('button[aria-label="Hide right panel"]').attributes('aria-expanded')).toBe('true')
+    await mounted.get('button[aria-label="Hide right panel"]').trigger('click')
+    expect(mounted.get('button[aria-label="Show right panel"]').attributes('aria-expanded')).toBe('false')
+  })
+
   it('opens and hides the right panel without resetting the conversation', async () => {
     const { adapter } = createAdapter()
     const mounted = await mountThread(adapter)

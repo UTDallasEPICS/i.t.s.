@@ -26,6 +26,7 @@
     authorNames?: Record<string, string>
     title?: string
     readOnly?: boolean
+    panelOpenByDefault?: boolean
   }>()
 
   const {
@@ -48,12 +49,12 @@
   const following = ref(true)
   const unseenMessages = ref(false)
   const splitter = ref<{ panelsRef: { collapse: () => void; expand: () => void }[] } | null>(null)
-  const panelOpen = ref(false)
+  const panelOpen = ref(props.panelOpenByDefault ?? false)
   const animatingPanel = ref(false)
   let animationTimer: ReturnType<typeof setTimeout> | undefined
   const panels: SplitterItem[] = [
-    { slot: 'conversation', defaultSize: 100, minSize: 40, class: 'min-w-0' },
-    { slot: 'details', defaultSize: 0, minSize: 20, maxSize: 60, collapsible: true, collapsedSize: 0, class: 'min-w-0' },
+    { slot: 'conversation', defaultSize: panelOpen.value ? 70 : 100, minSize: 40, class: 'min-w-0' },
+    { slot: 'details', defaultSize: panelOpen.value ? 30 : 0, minSize: 20, maxSize: 60, collapsible: true, collapsedSize: 0, class: 'min-w-0' },
   ]
 
   function togglePanel(event: MouseEvent) {

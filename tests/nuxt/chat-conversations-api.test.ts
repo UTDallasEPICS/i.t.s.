@@ -2,7 +2,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, createRouter, defineEventHandler, toWebHandler, type H3EventContext } from 'h3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
-import { chatThreadMembers, chatThreadMessages, chatThreads, organization, project, user } from '../../server/db/schema'
+import { chatThreadMembers, chatThreadMessages, chatThreads, organization, project, tickets, user } from '../../server/db/schema'
 import { db } from '../../server/utils/db'
 import list from '../../server/api/chat/conversations/index.get'
 import create from '../../server/api/chat/conversations/index.post'
@@ -45,6 +45,7 @@ function request(path: string, userId: string, method = 'GET', body?: unknown) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  db.delete(tickets).run()
   db.delete(chatThreadMessages).run()
   db.delete(chatThreadMembers).run()
   db.delete(chatThreads).run()
@@ -65,6 +66,16 @@ beforeEach(() => {
 const payload = { projectId: 1, memberIds: ['partner'], message: 'Hello' }
 
 describe('partner conversations', () => {
+  it('reports whether each conversation has a linked ticket', async () => {
+    const linked = await (await request('/api/chat/conversations', 'npts', 'POST', payload)).json()
+    const unlinked = await (await request('/api/chat/conversations', 'npts', 'POST', { ...payload, name: 'Other' })).json()
+    db.insert(tickets).values({ projectId: 1, title: 'Issue', status: 'open', description: 'Details', timestamp: '2026-01-01', chatThreadId: linked.thread.id }).run()
+
+    const result = await (await request('/api/chat/conversations', 'partner')).json()
+    expect(result.find((thread: { id: number }) => thread.id === linked.thread.id).hasLinkedTicket).toBe(true)
+    expect(result.find((thread: { id: number }) => thread.id === unlinked.thread.id).hasLinkedTicket).toBe(false)
+  })
+
   it('creates channels independently and reuses group DMs while sending the new message', async () => {
     const first = await (await request('/api/chat/conversations', 'npts', 'POST', payload)).json()
     const next = await (await request('/api/chat/conversations', 'npts', 'POST', { ...payload, message: 'Again' })).json()

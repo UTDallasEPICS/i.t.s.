@@ -28,6 +28,7 @@ export type ConversationView = {
   projectName: string
   organizationName: string
   isMember: boolean
+  hasLinkedTicket: boolean
   closedAt: string | null
   members: ConversationMember[]
   latestMessage: ConversationLatestMessage | null

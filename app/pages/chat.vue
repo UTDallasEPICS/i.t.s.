@@ -180,6 +180,7 @@ const conversationTitle = (thread: ConversationView) => {
               :adapter="adapter"
               :read-only="!selected.isMember"
               :thread-id="selected.id"
+              :panel-open-by-default="selected.hasLinkedTicket"
               :current-user-id="currentUserId"
               :author-names="authorNames"
               :title="conversationTitle(selected)">
