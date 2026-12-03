@@ -15,7 +15,7 @@ export type ChatWireThread = {
 }
 
 export type ChatServerFrame =
-  | { type: 'ready' }
+  | { type: 'ready', messageCursor?: number }
   | { type: 'message.created', message: ChatWireMessage }
   | { type: 'thread.created', thread: ChatWireThread }
   | { type: 'ping' }

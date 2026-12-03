@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionChatFetcher } from '../../app/utils/chat-session-adapter'
-import { createSessionChatAdapter, subscribeSessionChatEvents } from '../../app/utils/chat-session-adapter'
+import { createSessionChatAdapter, setSessionChatAccount, subscribeSessionChatEvents } from '../../app/utils/chat-session-adapter'
 import type { ChatMessagePage, ChatSubscriptionHandlers } from '../../app/types/chat'
 import { useChatThread } from '../../app/composables/useChatThread'
 
@@ -79,6 +79,48 @@ afterEach(() => {
 })
 
 describe('createSessionChatAdapter', () => {
+  it('delivers cached readiness to late observers and replaces it after reconnect', () => {
+    const { sockets, createSocket } = socketFactory()
+    const stop = createSessionChatAdapter(7, { createSocket }).subscribe!(handlers())
+    sockets[0]!.receive({ type: 'ready', messageCursor: 10 })
+    const late = vi.fn()
+    const stopLate = subscribeSessionChatEvents(late, { createSocket })
+    expect(late).toHaveBeenCalledExactlyOnceWith({ type: 'ready', messageCursor: 10 })
+    sockets[0]!.close()
+    const during = vi.fn()
+    const stopDuring = subscribeSessionChatEvents(during, { createSocket })
+    expect(during).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1_000)
+    sockets[1]!.receive({ type: 'ready', messageCursor: 20 })
+    expect(late).toHaveBeenLastCalledWith({ type: 'ready', messageCursor: 20 })
+    expect(during).toHaveBeenCalledExactlyOnceWith({ type: 'ready', messageCursor: 20 })
+    stop(); stopLate(); stopDuring()
+  })
+  it('reauthenticates retained chat subscribers on account switches and rejects old socket frames', () => {
+    const { sockets, createSocket } = socketFactory()
+    const subscriber = handlers()
+    const stopThread = createSessionChatAdapter(7, { createSocket }).subscribe!(subscriber)
+    const events = vi.fn()
+    const stopA = subscribeSessionChatEvents(events, { createSocket })
+    sockets[0]!.receive({ type: 'ready', messageCursor: 10 })
+    stopA()
+    setSessionChatAccount('B', createSocket)
+    expect(sockets[0]!.closed).toBe(true)
+    expect(sockets).toHaveLength(2)
+    const b = vi.fn()
+    const stopB = subscribeSessionChatEvents(b, { createSocket })
+    expect(b).not.toHaveBeenCalled()
+    sockets[0]!.receive({ type: 'message.created', message: message(11, 7) })
+    expect(subscriber.onMessage).not.toHaveBeenCalled()
+    sockets[1]!.receive({ type: 'ready', messageCursor: 20 })
+    sockets[1]!.receive({ type: 'message.created', message: message(21, 7) })
+    expect(b).toHaveBeenCalledTimes(2)
+    setSessionChatAccount(undefined, createSocket)
+    expect(sockets[1]!.closed).toBe(true)
+    vi.advanceTimersByTime(20_000)
+    expect(sockets).toHaveLength(2)
+    stopB(); stopThread()
+  })
   it.each(['before history', 'after history'])('reconciles initial server readiness %s without skipping an intervening live message', async (readyAt) => {
     const { sockets, createSocket } = socketFactory()
     let resolveHistory!: (value: ChatMessagePage) => void
