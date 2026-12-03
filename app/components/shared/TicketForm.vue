@@ -6,6 +6,7 @@
   // Props
   //   projects     selectable projects (partner flow)
   //   projectId    fixed project; hides the selector and wins over `projects`
+  //   initialProjectId  initially selects an available project; remains editable
   //   omitProject  the parent resolves the project itself (widget page origin);
   //                the payload then has no projectId
   //   submitting   parent is saving: disables the form and shows progress
@@ -31,6 +32,7 @@
     defineProps<{
       projects?: TicketProjectOption[]
       projectId?: number
+      initialProjectId?: number
       omitProject?: boolean
       submitting?: boolean
       disabled?: boolean
@@ -39,6 +41,7 @@
     {
       projects: () => [],
       projectId: undefined,
+      initialProjectId: undefined,
       omitProject: false,
       submitting: false,
       disabled: false,
@@ -52,7 +55,8 @@
 
   const id = useId()
   // '' is the "nothing chosen yet" value of the native select.
-  const state = reactive({ projectId: '' as number | '', title: '', description: '' })
+  const initialProject = props.projects.find(project => project.id === props.initialProjectId)
+  const state = reactive({ projectId: initialProject?.id ?? '' as number | '', title: '', description: '' })
   const errors = ref<Partial<Record<Field, string>>>({})
   const attempted = ref(false)
 
