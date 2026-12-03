@@ -289,6 +289,7 @@ export const listConversations = async (data: ListConversationsInput): Promise<C
       members: participants.map(({ id, name, organizationName }) => ({ id, name, organizationName })),
       isMember: participants.some(member => member.id === data.userId),
       hasLinkedTicket: linkedTicketId !== null,
+      linkedTicketId,
       latestMessage: latestMsg ? {
         id: latestMsg.id,
         plainTextBody: latestMsg.plainTextBody,

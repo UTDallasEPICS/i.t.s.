@@ -50,6 +50,7 @@
   const unseenMessages = ref(false)
   const splitter = ref<{ panelsRef: { collapse: () => void; expand: () => void }[] } | null>(null)
   const panelOpen = ref(props.panelOpenByDefault ?? false)
+  const panelOpened = ref(panelOpen.value)
   const animatingPanel = ref(false)
   let animationTimer: ReturnType<typeof setTimeout> | undefined
   const panels: SplitterItem[] = [
@@ -163,7 +164,7 @@
     :class="{ 'chat-splitter-animating': animatingPanel }"
     :ui="{ handle: 'w-px bg-transparent data-[state=hover]:bg-gray-300 data-[state=drag]:bg-gray-300 dark:data-[state=hover]:bg-gray-600 dark:data-[state=drag]:bg-gray-600' }"
     @collapse="(index) => { if (index === 1) panelOpen = false }"
-    @expand="(index) => { if (index === 1) panelOpen = true }"
+    @expand="(index) => { if (index === 1) { panelOpen = true; panelOpened = true } }"
     @dragging="(_index, dragging) => { if (dragging) animatingPanel = false }"
   >
     <template #conversation>
@@ -285,7 +286,9 @@
   </section>
     </template>
     <template #details>
-      <aside v-show="panelOpen" id="chat-thread-details" class="h-full min-w-0 flex-1 border-l border-gray-200 dark:border-gray-800" aria-label="Conversation details" />
+      <aside v-show="panelOpen" id="chat-thread-details" class="h-full min-w-0 flex-1 overflow-y-auto border-l border-gray-200 p-4 dark:border-gray-800" aria-label="Conversation details">
+        <slot v-if="panelOpened" name="details" />
+      </aside>
     </template>
   </USplitter>
 </template>

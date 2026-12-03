@@ -69,11 +69,13 @@ describe('partner conversations', () => {
   it('reports whether each conversation has a linked ticket', async () => {
     const linked = await (await request('/api/chat/conversations', 'npts', 'POST', payload)).json()
     const unlinked = await (await request('/api/chat/conversations', 'npts', 'POST', { ...payload, name: 'Other' })).json()
-    db.insert(tickets).values({ projectId: 1, title: 'Issue', status: 'open', description: 'Details', timestamp: '2026-01-01', chatThreadId: linked.thread.id }).run()
+    const ticket = db.insert(tickets).values({ projectId: 1, title: 'Issue', status: 'open', description: 'Details', timestamp: '2026-01-01', chatThreadId: linked.thread.id }).returning().get()
 
     const result = await (await request('/api/chat/conversations', 'partner')).json()
     expect(result.find((thread: { id: number }) => thread.id === linked.thread.id).hasLinkedTicket).toBe(true)
+    expect(result.find((thread: { id: number }) => thread.id === linked.thread.id).linkedTicketId).toBe(ticket.id)
     expect(result.find((thread: { id: number }) => thread.id === unlinked.thread.id).hasLinkedTicket).toBe(false)
+    expect(result.find((thread: { id: number }) => thread.id === unlinked.thread.id).linkedTicketId).toBeNull()
   })
 
   it('creates channels independently and reuses group DMs while sending the new message', async () => {

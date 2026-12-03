@@ -187,6 +187,14 @@ const conversationTitle = (thread: ConversationView) => {
               <template #read-only-action>
                 <UButton type="button" :loading="joining" @click="joinConversation">Join conversation</UButton>
               </template>
+              <template #details>
+                <TicketCard v-if="selected.linkedTicketId" :key="selected.linkedTicketId" :ticket-id="selected.linkedTicketId" />
+                <UEmpty v-else icon="i-lucide-ticket" title="No linked ticket" description="Create a ticket for your project." variant="naked" size="sm">
+                  <template #actions>
+                    <UButton to="/tickets/new">Create ticket</UButton>
+                  </template>
+                </UEmpty>
+              </template>
             </ChatThread>
           </div>
         </section>
