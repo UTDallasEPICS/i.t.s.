@@ -5,6 +5,7 @@ import type { PersonView, ProjectView } from '#shared/types/chat'
 import { CHAT_MESSAGE_MAX_LENGTH } from '#shared/chat-limits'
 import { selectProjectMembers } from '../../utils/chat-member-selection'
 import MessageInput from './MessageInput.vue'
+import PeoplePicker from './PeoplePicker.vue'
 
 const props = defineProps<{
   projects: ProjectView[]
@@ -38,29 +39,6 @@ const eligiblePeople = computed(() => {
   )
 })
 
-const memberGroups = computed(() => {
-  const groups = new Map<string, { label: string; people: PersonView[] }>()
-  for (const person of eligiblePeople.value) {
-    const key = person.orgId ?? ''
-    if (!groups.has(key)) {
-      groups.set(key, { label: person.organizationName ?? 'NPTS', people: [] })
-    }
-    groups.get(key)!.people.push(person)
-  }
-  return [...groups.entries()].map(([id, group]) => ({ id, ...group }))
-})
-
-const memberOptions = computed(() =>
-  memberGroups.value.map((group) => [
-    { label: group.label, value: '', description: '', type: 'label' as const },
-    ...group.people.map((person) => ({
-      label: person.name || person.email,
-      value: person.id,
-      description: person.email,
-    })),
-  ])
-)
-
 const canCreate = computed(() =>
   !!projectId.value &&
   !!message.value.trim() &&
@@ -75,16 +53,6 @@ watch(() => projectId.value, (id) => {
   )
 })
 
-function toggleMemberGroup(group: { people: PersonView[] }) {
-  const ids = group.people.map((person) => person.id)
-  const selected = new Set(memberIds.value)
-  if (ids.every((id) => selected.has(id))) {
-    ids.forEach((id) => selected.delete(id))
-  } else {
-    ids.forEach((id) => selected.add(id))
-  }
-  memberIds.value = [...selected]
-}
 
 onScopeDispose(() => {
   unmounted = true
@@ -159,35 +127,8 @@ async function createConversation() {
           :search-input="{ placeholder: 'Search projects' }"
           class="w-full"
         />
-        <fieldset>
-          <legend class="mb-2 text-sm font-medium">Members</legend>
-          <p class="text-muted mb-2 text-xs">All active members of the project's partner organization are added automatically.</p>
-          <USelectMenu
-            v-model="memberIds"
-            :items="memberOptions"
-            value-key="value"
-            multiple
-            :filter-fields="['label', 'description']"
-            placeholder="Select members"
-            aria-label="Members"
-            class="w-full"
-            :search-input="{ placeholder: 'Search members by name or email' }"
-          />
-          <div v-if="memberGroups.length" class="mt-2 flex flex-wrap items-center gap-2">
-            <UButton
-              v-for="group in memberGroups"
-              :key="group.id"
-              type="button"
-              color="neutral"
-              variant="soft"
-              size="xs"
-              @click="toggleMemberGroup(group)"
-            >
-              {{ group.people.every((person) => memberIds.includes(person.id)) ? 'Deselect' : 'Select' }}
-              all {{ group.label }}
-            </UButton>
-          </div>
-        </fieldset>
+        <p class="text-muted text-xs">All active members of the project's partner organization are added automatically.</p>
+        <PeoplePicker v-model="memberIds" :people="eligiblePeople" />
         <label class="block text-sm font-medium" for="conversation-name">
           Channel name <span class="text-muted font-normal">(optional; leave blank for a group DM)</span>
         </label>

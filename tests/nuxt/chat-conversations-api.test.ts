@@ -7,9 +7,11 @@ import { db } from '../../server/utils/db'
 import list from '../../server/api/chat/conversations/index.get'
 import create from '../../server/api/chat/conversations/index.post'
 import join from '../../server/api/chat/conversations/[threadId]/join.post'
+import participants from '../../server/api/chat/conversations/[threadId]/participants/index.get'
+import addParticipants from '../../server/api/chat/conversations/[threadId]/participants/index.post'
 import history from '../../server/api/chat/threads/[threadId]/messages.get'
 import send from '../../server/api/chat/threads/[threadId]/messages.post'
-import { emitChatMemberJoined } from '../../server/utils/chat/events'
+import { emitChatMemberJoined, emitChatThreadCreated } from '../../server/utils/chat/events'
 
 vi.mock('../../server/utils/db', async () => {
   const { default: Database } = await import('better-sqlite3')
@@ -35,6 +37,8 @@ function request(path: string, userId: string, method = 'GET', body?: unknown) {
   router.get('/api/chat/conversations', list)
   router.post('/api/chat/conversations', create)
   router.post('/api/chat/conversations/:threadId/join', join)
+  router.get('/api/chat/conversations/:threadId/participants', participants)
+  router.post('/api/chat/conversations/:threadId/participants', addParticipants)
   router.get('/api/chat/threads/:threadId/messages', history)
   router.post('/api/chat/threads/:threadId/messages', send)
   app.use(router)
@@ -67,6 +71,23 @@ beforeEach(() => {
 const payload = { projectId: 1, memberIds: ['partner'], message: 'Hello' }
 
 describe('partner conversations', () => {
+  it('allows members to add eligible participants and rejects unauthorized or invalid additions', async () => {
+    const { thread } = await (await request('/api/chat/conversations', 'npts', 'POST', payload)).json()
+    const path = `/api/chat/conversations/${thread.id}/participants`
+    expect((await request(path, 'outsider')).status).toBe(404)
+    expect((await request(path, 'other-npts')).status).toBe(404)
+    const options = await (await request(path, 'partner')).json()
+    expect(options.map((person: { id: string }) => person.id)).toContain('other-npts')
+    expect(options.map((person: { id: string }) => person.id)).not.toContain('outsider')
+    expect(options.map((person: { id: string }) => person.id)).not.toContain('archived')
+    expect((await request(path, 'partner', 'POST', { memberIds: ['other-npts', 'outsider'] })).status).toBe(400)
+    expect((await request(path, 'outsider', 'POST', { memberIds: ['other-npts'] })).status).toBe(404)
+    expect((await request(path, 'partner', 'POST', { memberIds: ['other-npts'] })).status).toBe(200)
+    expect(emitChatMemberJoined).toHaveBeenCalledWith('other-npts', thread.id)
+    expect(emitChatThreadCreated).toHaveBeenCalledWith(expect.objectContaining({ id: thread.id }), ['other-npts'])
+    expect(await (await request(path, 'partner', 'POST', { memberIds: ['other-npts'] })).json()).toEqual({ added: [] })
+    expect((await request(`/api/chat/threads/${thread.id}/messages`, 'other-npts', 'POST', { plainTextBody: 'Hello' })).status).toBe(201)
+  })
   it('reports whether each conversation has a linked ticket', async () => {
     const linked = await (await request('/api/chat/conversations', 'npts', 'POST', payload)).json()
     const unlinked = await (await request('/api/chat/conversations', 'npts', 'POST', { ...payload, name: 'Other' })).json()
