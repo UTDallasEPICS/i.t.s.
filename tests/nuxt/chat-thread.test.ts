@@ -64,6 +64,27 @@ async function mountThread(adapter: ChatAdapter, props: Record<string, unknown> 
 }
 
 describe('ChatThread', () => {
+  it('opens the panel by default when requested and lets the user close it', async () => {
+    const { adapter } = createAdapter()
+    const mounted = await mountThread(adapter, { panelOpenByDefault: true })
+    expect(mounted.get('button[aria-label="Hide right panel"]').attributes('aria-expanded')).toBe('true')
+    await mounted.get('button[aria-label="Hide right panel"]').trigger('click')
+    expect(mounted.get('button[aria-label="Show right panel"]').attributes('aria-expanded')).toBe('false')
+  })
+
+  it('opens and hides the right panel without resetting the conversation', async () => {
+    const { adapter } = createAdapter()
+    const mounted = await mountThread(adapter)
+    await mounted.get('textarea').setValue('Draft message')
+
+    await mounted.get('button[aria-label="Show right panel"]').trigger('click')
+    expect(mounted.get('button[aria-label="Hide right panel"]').attributes('aria-expanded')).toBe('true')
+    await mounted.get('button[aria-label="Hide right panel"]').trigger('click')
+    expect(mounted.get('button[aria-label="Show right panel"]').attributes('aria-expanded')).toBe('false')
+    expect(mounted.get<HTMLTextAreaElement>('textarea').element.value).toBe('Draft message')
+    expect(adapter.loadMessages).toHaveBeenCalledTimes(1)
+  })
+
   it('renders a loaded thread with author names and timestamps', async () => {
     const { adapter } = createAdapter()
     const mounted = await mountThread(adapter, {

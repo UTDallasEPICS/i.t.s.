@@ -8,9 +8,10 @@ import TicketIndex from '../../app/pages/tickets/index.vue'
 import TicketDetailPage from '../../app/pages/tickets/[id].vue'
 import type { TicketDetail, TicketSummary } from '../../app/types/ticket'
 
-const { useFetchMock, saveMock } = vi.hoisted(() => ({ useFetchMock: vi.fn(), saveMock: vi.fn() }))
+const { useFetchMock, saveMock, navigateMock } = vi.hoisted(() => ({ useFetchMock: vi.fn(), saveMock: vi.fn(), navigateMock: vi.fn() }))
 mockNuxtImport('useFetch', () => useFetchMock)
 mockNuxtImport('$fetch', () => saveMock)
+mockNuxtImport('navigateTo', () => navigateMock)
 mockNuxtImport('useRoute', () => () => ({ params: { id: '1' } }))
 vi.mock('../../app/utils/auth-client', async () => {
   const { ref } = await import('vue')
@@ -45,6 +46,8 @@ const detail: TicketDetail = {
   githubIssueId: null,
   githubIssueUrl: null,
   canEdit: true,
+  chatThreadId: null,
+  isChatMember: false,
 }
 let wrapper: VueWrapper
 const status = ref('success')
@@ -54,6 +57,7 @@ const refresh = vi.fn()
 beforeEach(() => {
   useFetchMock.mockReset()
   saveMock.mockReset().mockResolvedValue({ ...detail, title: 'Updated title' })
+  navigateMock.mockReset()
   refresh.mockReset()
   status.value = 'success'
   error.value = null
@@ -131,6 +135,20 @@ describe('ticket list page', () => {
 })
 
 describe('ticket detail page', () => {
+  it('creates, joins, or opens the ticket chat based on membership', async () => {
+    const data = await mountDetail()
+    saveMock.mockResolvedValue({ threadId: 9 })
+    expect(button('Create chat')).toBeDefined()
+    data.value = { ...detail, chatThreadId: 9, isChatMember: false }
+    await flushPromises()
+    expect(button('Join chat')).toBeDefined()
+    data.value = { ...detail, chatThreadId: 9, isChatMember: true }
+    await flushPromises()
+    await button('Open chat').trigger('click')
+    await flushPromises()
+    expect(saveMock).toHaveBeenCalledWith('/api/tickets/1/chat', { method: 'POST' })
+    expect(navigateMock).toHaveBeenCalledWith('/chat/9')
+  })
   it('shows full content, author, timestamp and missing GitHub link', async () => {
     await mountDetail()
     expect(useFetchMock.mock.calls[0]?.[0]()).toBe('/api/tickets/1')

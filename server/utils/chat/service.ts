@@ -12,6 +12,7 @@ import {
   chatThreads,
   organization,
   project,
+  tickets,
   user,
   type insertChatThreadMembersSchema,
   type insertChatThreadMessagesSchema,
@@ -242,10 +243,11 @@ export const listConversations = async (data: ListConversationsInput): Promise<C
 
   const membershipIds = membershipRows.map(row => row.threadId)
 
-  const threads = db.select({ thread: chatThreads, projectName: project.name, organizationName: organization.name })
+  const threads = db.select({ thread: chatThreads, projectName: project.name, organizationName: organization.name, linkedTicketId: tickets.id })
     .from(chatThreads)
     .innerJoin(project, eq(project.id, chatThreads.projectId))
     .innerJoin(organization, eq(organization.id, project.projectPartnerId))
+    .leftJoin(tickets, and(eq(tickets.chatThreadId, chatThreads.id), eq(tickets.projectId, chatThreads.projectId)))
     .where(orgId === null ? sql`1=1` : and(eq(project.projectPartnerId, orgId), inArray(chatThreads.id, membershipIds)))
     .all()
 
@@ -273,7 +275,7 @@ export const listConversations = async (data: ListConversationsInput): Promise<C
   const latest = new Map<number, typeof messages[number]>()
   for (const message of messages) if (!latest.has(message.threadId)) latest.set(message.threadId, message)
 
-  return threads.map(({ thread, projectName, organizationName }) => {
+  return threads.map(({ thread, projectName, organizationName, linkedTicketId }) => {
     const participants = members.filter(member => member.threadId === thread.id)
     const latestMsg = latest.get(thread.id)
     return {
@@ -286,6 +288,8 @@ export const listConversations = async (data: ListConversationsInput): Promise<C
       closedAt: thread.closedAt ? new Date(thread.closedAt).toISOString() : null,
       members: participants.map(({ id, name, organizationName }) => ({ id, name, organizationName })),
       isMember: participants.some(member => member.id === data.userId),
+      hasLinkedTicket: linkedTicketId !== null,
+      linkedTicketId,
       latestMessage: latestMsg ? {
         id: latestMsg.id,
         plainTextBody: latestMsg.plainTextBody,

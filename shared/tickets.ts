@@ -36,8 +36,9 @@ export type TicketSummary = Pick<Ticket, 'id' | 'title' | 'status' | 'projectId'
   projectName: string
 }
 export type TicketDetail = TicketSummary &
-  Pick<Ticket, 'description' | 'userId' | 'githubIssueId'> & {
+  Pick<Ticket, 'description' | 'userId' | 'githubIssueId' | 'chatThreadId'> & {
     submitterName: string | null
     githubIssueUrl: string | null
     canEdit: boolean
+    isChatMember: boolean
   }

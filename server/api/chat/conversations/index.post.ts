@@ -11,7 +11,7 @@ import { CHAT_MESSAGE_MAX_LENGTH } from '#shared/chat-limits'
 const schema = z.strictObject({
   projectId: z.number().int().positive(),
   name: z.string().trim().min(1).max(100).optional(),
-  memberIds: z.array(z.string().min(1)).min(1),
+  memberIds: z.array(z.string().min(1)),
   message: z.string().max(CHAT_MESSAGE_MAX_LENGTH).trim().min(1),
 })
 
@@ -21,9 +21,6 @@ export default defineEventHandler(async (event) => {
   const parsed = schema.safeParse(await readBody(event))
   if (!parsed.success) throw createError({ statusCode: 400, statusMessage: 'Invalid conversation' })
   const data = parsed.data
-  if (!data.memberIds.some(id => id !== currentUser.id)) {
-    throw createError({ statusCode: 400, statusMessage: 'Choose at least one other member' })
-  }
   const selectedProject = db.select().from(project).where(eq(project.id, data.projectId)).get()
   if (!selectedProject) throw createError({ statusCode: 404, statusMessage: 'Project not found' })
   const memberIds = [...new Set([...data.memberIds, currentUser.id])]
@@ -34,10 +31,13 @@ export default defineEventHandler(async (event) => {
   if (validMembers.length !== memberIds.length) {
     throw createError({ statusCode: 400, statusMessage: 'Invalid conversation members' })
   }
+  const projectMembers = db.select({ id: user.id }).from(user).where(and(
+    eq(user.orgId, selectedProject.projectPartnerId), eq(user.isArchived, false),
+  )).all()
   const result = await getOrCreateThread({
     projectId: data.projectId, name: data.name,
     initialMessage: { userId: currentUser.id, plainTextBody: data.message },
-    otherMembers: memberIds,
+    otherMembers: [...new Set([...memberIds, ...projectMembers.map(member => member.id)])],
   })
   if (!result.ok) throw createError({ statusCode: 500, statusMessage: 'Unable to create conversation' })
   setResponseStatus(event, result.value.created ? 201 : 200)

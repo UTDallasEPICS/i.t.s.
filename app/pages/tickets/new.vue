@@ -1,6 +1,14 @@
 <script setup lang="ts">
   import type { TicketProjectOption, TicketSubmission } from '../../types/ticket'
 
+  const route = useRoute()
+  const initialProjectId = computed(() => {
+    const value = route.query.projectId
+    if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) return undefined
+    const id = Number(value)
+    return Number.isSafeInteger(id) ? id : undefined
+  })
+
   const {
     data: projects,
     status,
@@ -85,6 +93,7 @@
       <UCard>
         <SharedTicketForm
           :projects="projects ?? []"
+          :initial-project-id="initialProjectId"
           :submitting="submitting"
           @submit="submitTicket"
         />
