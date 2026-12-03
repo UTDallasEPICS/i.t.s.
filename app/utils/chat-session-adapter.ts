@@ -46,6 +46,7 @@ type SocketHub = {
   attempts: number
   openedBefore: boolean
   ready: boolean
+  readyFrame?: Extract<ChatServerFrame, { type: 'ready' }>
   status: ChatConnectionStatus
 }
 
@@ -54,6 +55,25 @@ const browserSocket: SocketFactory = (url) => new WebSocket(url)
 // The server gives each signed-in user one socket, not one per thread, so every
 // mounted thread shares the connection opened by whichever subscribed first.
 const hubsByTransport = new WeakMap<SocketFactory, Map<string, SocketHub>>()
+let sessionAccount: string | undefined
+
+/** Reauthenticate retained chat subscriptions when the app's identity changes. */
+export function setSessionChatAccount(userId: string | undefined, createSocket: SocketFactory = browserSocket) {
+  if (createSocket === browserSocket && sessionAccount === userId) return
+  if (createSocket === browserSocket) sessionAccount = userId
+  for (const hub of hubsByTransport.get(createSocket)?.values() ?? []) {
+    if (hub.timer !== undefined) clearTimeout(hub.timer)
+    hub.timer = undefined
+    const socket = hub.socket
+    hub.socket = undefined
+    socket?.close()
+    hub.ready = false
+    hub.readyFrame = undefined
+    hub.attempts = 0
+    setStatus(hub, 'offline')
+    if (userId && (hub.subscribers.size || hub.observers.size)) connect(hub)
+  }
+}
 
 function socketUrl(origin: string) {
   const url = new URL('/api/chat/ws', origin)
@@ -99,6 +119,7 @@ function sendToSubscribers(hub: SocketHub, frame: ChatServerFrame) {
   for (const observer of hub.observers) observer(frame)
   if (frame.type === 'ready') {
     hub.ready = true
+    hub.readyFrame = frame
     for (const subscriber of hub.subscribers) void subscriber.handlers.onResync?.()
   }
   if (frame.type !== 'message.created') return
@@ -125,12 +146,14 @@ function connect(hub: SocketHub) {
   hub.socket = socket
 
   socket.addEventListener('open', () => {
+    if (socket !== hub.socket) return
     hub.openedBefore = true
     hub.attempts = 0
     setStatus(hub, 'live')
   })
 
   socket.addEventListener('message', (event) => {
+    if (socket !== hub.socket) return
     const frame = parseFrame(event.data)
     if (!frame) return
 
@@ -143,6 +166,7 @@ function connect(hub: SocketHub) {
   })
 
   socket.addEventListener('error', () => {
+    if (socket !== hub.socket) return
     // A close normally follows; closing here guarantees we reach the retry path
     // when a transport only reports the error.
     socket.close()
@@ -187,6 +211,7 @@ export function subscribeSessionChatEvents(
   const url = socketUrl(options.origin ?? (typeof window === 'undefined' ? 'http://localhost:3000' : window.location.origin))
   const hub = hubFor(url, createSocket)
   hub.observers.add(observer)
+  if (hub.readyFrame && hub.ready) observer(hub.readyFrame)
   if (!hub.socket && hub.timer === undefined) connect(hub)
   return () => {
     hub.observers.delete(observer)

@@ -3,6 +3,7 @@
   import { isAdminRole } from '#shared/utils/roles'
   import { authClient } from './utils/auth-client'
   import { clearChatDrafts } from './utils/chat-drafts'
+  import { useDesktopNotificationSession } from './composables/useDesktopNotifications'
 
   const colorMode = useColorMode()
 
@@ -20,6 +21,12 @@
   const { data: session } = await authClient.useSession(useFetch)
   const user = computed(() => session.value?.user ?? null)
   const isAdmin = computed(() => isAdminRole(user.value?.orgId))
+  const route = useRoute()
+  const desktopNotifications = useDesktopNotificationSession(
+    computed(() => user.value?.id),
+    () => route.fullPath,
+    (threadId) => { void navigateTo(`/chat/${threadId}`) },
+  )
 
   const selectedFile = ref<File | null>(null)
   const imagePreview = ref<string>('')
@@ -27,8 +34,12 @@
   const isModalOpen = ref(false)
 
   async function logout() {
+    desktopNotifications.stop()
     const result = await authClient.signOut()
-    if (result.error) return
+    if (result.error) {
+      desktopNotifications.start()
+      return
+    }
     clearChatDrafts()
     await navigateTo('/auth', { external: true })
   }

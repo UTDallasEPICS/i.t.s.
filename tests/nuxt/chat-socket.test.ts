@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import nodeAdapter from 'crossws/adapters/node'
 import type { Peer } from 'crossws'
-import { chatThreadMembers, chatThreads, organization, project, user } from '../../server/db/schema'
+import { chatThreadMembers, chatThreadMessages, chatThreads, organization, project, user } from '../../server/db/schema'
 import { db } from '../../server/utils/db'
 import { auth } from '../../server/utils/auth'
 import { chatSocketHooks } from '../../server/utils/chat/socket'
@@ -54,6 +54,7 @@ const wireMessage = {
 
 beforeEach(() => {
   vi.mocked(auth.api.getSession).mockReset()
+  db.delete(chatThreadMessages).run()
   db.delete(chatThreadMembers).run()
   db.delete(chatThreads).run()
   db.delete(project).run()
@@ -134,7 +135,7 @@ describe('chat socket upgrade', () => {
     }
 
     try {
-      expect(await nextFrame()).toEqual({ type: 'ready' })
+      expect(await nextFrame()).toEqual({ type: 'ready', messageCursor: 0 })
       expect(threadPeerCount(1)).toBe(1)
       expect(threadPeerCount(2)).toBe(0)
       const message = nextFrame()
@@ -152,12 +153,20 @@ describe('chat socket upgrade', () => {
 })
 
 describe('chat socket open', () => {
+  it('baselines committed history at every connection without replay alerts', () => {
+    db.insert(chatThreadMessages).values({ id: 42, threadId: 1, userId: 'other', plainTextBody: 'Offline history' }).run()
+    const peer = fakePeer({ userId: 'member', threadIds: [1] })
+    chatSocketHooks.open!(peer)
+    expect(peer.send).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ type: 'ready', messageCursor: 42 }))
+    unsubscribePeer(peer)
+    stopHeartbeat(peer)
+  })
   it('acknowledges the connection and receives only seeded threads', () => {
     const peer = fakePeer({ userId: 'member', threadIds: [1] })
 
     chatSocketHooks.open!(peer)
 
-    expect(peer.send).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ type: 'ready' }))
+    expect(peer.send).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ type: 'ready', messageCursor: 0 }))
     expect(threadPeerCount(1)).toBe(1)
 
     publishChatMessage(1, wireMessage)

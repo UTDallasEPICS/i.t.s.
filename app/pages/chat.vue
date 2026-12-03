@@ -8,6 +8,8 @@ import { authClient } from '../utils/auth-client'
 import ConversationList from '../components/chat/ConversationList.vue'
 import CreateConversation from '../components/chat/CreateConversation.vue'
 import ChatThread from '../components/chat/ChatThread.vue'
+import DesktopNotificationSettings from '../components/chat/DesktopNotificationSettings.vue'
+import ConversationMute from '../components/chat/ConversationMute.vue'
 
 const { data: session } = await authClient.useSession(useFetch)
 const currentUser = computed(() => session.value?.user)
@@ -148,6 +150,8 @@ const conversationTitle = (thread: ConversationView) => {
       <template #actions><UButton type="button" variant="soft" :loading="contextPending" @click="retryContext">Try again</UButton></template>
     </UAlert>
 
+    <DesktopNotificationSettings />
+
     <div class="grid gap-5 md:grid-cols-[280px_minmax(0,1fr)]">
       <ConversationList
         :conversations="conversations"
@@ -174,6 +178,7 @@ const conversationTitle = (thread: ConversationView) => {
           @created="onConversationCreated"
         />
         <section v-else-if="selected && adapter" class="space-y-3">
+          <ConversationMute v-if="selected.isMember" :key="`${currentUserId}:${selected.id}`" :thread-id="selected.id" />
           <div class="h-[min(720px,70dvh)] min-h-[400px]">
             <ChatThread
               :key="`${selected.id}:${selected.isMember}`"
