@@ -46,12 +46,6 @@ async function addParticipants() {
 <template>
   <section class="space-y-4" aria-label="Conversation participants">
     <h2 class="font-semibold">Participants</h2>
-    <ul class="space-y-3 text-sm">
-      <li v-for="member in members" :key="member.id" class="break-words">
-        <span class="font-medium">{{ member.name }}</span>
-        <span class="text-muted block text-xs">{{ member.organizationName ?? 'NPTS' }}</span>
-      </li>
-    </ul>
     <UButton v-if="isMember && !closed && !choosing" type="button" variant="outline" icon="i-lucide-user-plus" @click="showPicker">Add participants</UButton>
     <div v-if="choosing" class="space-y-3">
       <p v-if="loading" role="status" class="text-muted text-sm">Loading people…</p>
@@ -64,5 +58,11 @@ async function addParticipants() {
       <UButton v-if="error && !people.length" type="button" variant="soft" @click="showPicker">Try again</UButton>
       <UButton type="button" variant="ghost" :disabled="saving" @click="choosing = false">Cancel</UButton>
     </div>
+    <ul class="space-y-3 text-sm">
+      <li v-for="member in members" :key="member.id" class="break-words">
+        <span class="font-medium">{{ member.name }}</span>
+        <span class="text-muted block text-xs">{{ member.organizationName ?? 'NPTS' }}</span>
+      </li>
+    </ul>
   </section>
 </template>
