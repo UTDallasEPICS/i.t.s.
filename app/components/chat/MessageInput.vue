@@ -35,7 +35,7 @@
       :id="id" ref="textarea" v-model="value" :disabled="disabled" rows="2"
       placeholder="Write a message…" :aria-invalid="value.length > CHAT_MESSAGE_MAX_LENGTH ? 'true' : undefined"
       :aria-describedby="value.length >= CHAT_MESSAGE_COUNTER_THRESHOLD ? `${id}-counter` : undefined"
-      class="message-input-text relative block w-full resize-none rounded-b-md bg-transparent text-sm text-highlighted outline outline-1 outline-default placeholder:text-dimmed focus:outline-2 focus:outline-primary disabled:cursor-not-allowed disabled:opacity-75"
+      class="message-input-text relative block w-full resize-none bg-transparent text-sm text-highlighted outline outline-1 outline-default placeholder:text-dimmed focus:outline-2 focus:outline-primary disabled:cursor-not-allowed disabled:opacity-75"
       @input="resize" @scroll="syncScroll"
     />
     <span v-if="value.length >= CHAT_MESSAGE_COUNTER_THRESHOLD" :id="`${id}-counter`" role="status" class="pointer-events-none absolute right-14 bottom-2 rounded bg-default px-1 text-xs tabular-nums" :class="value.length > CHAT_MESSAGE_MAX_LENGTH ? 'text-red-600 dark:text-red-400' : 'text-muted'">{{ value.length }} / {{ CHAT_MESSAGE_MAX_LENGTH }}</span>
