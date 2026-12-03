@@ -24,6 +24,18 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, {
     provider: 'sqlite',
   }),
+  user: {
+    additionalFields: {
+      // Expose the org on the session user so the client can derive access
+      // without a second /api/me round-trip. Server-owned: clients may never
+      // set orgId (admins do, via /api/users).
+      orgId: {
+        type: 'string',
+        required: false,
+        input: false,
+      },
+    },
+  },
   databaseHooks: {
     session: {
       create: {

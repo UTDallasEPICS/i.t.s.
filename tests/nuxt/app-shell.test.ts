@@ -6,30 +6,24 @@
 // navigation buttons are present, role-gated buttons hide/show correctly, and
 // the theme toggle is reachable by assistive technology.
 //
-// The shell now loads the current user from /api/me to render the account
-// dropdown, so this test mocks useFetch (following the pattern used by the
-// page tests) instead of reaching the network. The global auth middleware also
-// calls authClient.useSession(), so that is stubbed to return a session. No
-// database, env file, email, or browser is involved.
+// The shell renders identity and role straight off the Better Auth session
+// (see the `orgId` additional field in server/utils/auth.ts), so this test
+// stubs the auth client and nothing else: no /api/me request, no database,
+// no env file, no email, no browser.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { flushPromises } from '@vue/test-utils'
-import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import { mountSuspended } from '@nuxt/test-utils/runtime'
 import App from '../../app/app.vue'
 
-const { useFetchMock, useSessionMock, signOutMock } = vi.hoisted(() => ({
-  useFetchMock: vi.fn(),
+const { useSessionMock, signOutMock } = vi.hoisted(() => ({
   useSessionMock: vi.fn(),
   signOutMock: vi.fn(),
 }))
 
-// The shell's data dependency is /api/me; mock it so the component renders
-// without a real session endpoint.
-mockNuxtImport('useFetch', () => useFetchMock)
-
-// Stub the auth client so the global auth middleware sees a session instead of
-// crashing on the mocked useFetch or redirecting to /auth.
+// Both the shell and the global auth middleware read the session, so stubbing
+// the auth client covers both call sites.
 vi.mock('../../app/utils/auth-client', () => ({
   authClient: {
     useSession: useSessionMock,
@@ -37,40 +31,39 @@ vi.mock('../../app/utils/auth-client', () => ({
   },
 }))
 
-// A signed-in session so the auth middleware lets the shell render.
-useSessionMock.mockResolvedValue({ data: ref({ user: { id: 'user-1' } }) })
-
-function meState(overrides: {
-  isAdmin?: boolean
+interface SessionOptions {
+  /** null means an NPTS admin; a string means a partner in that org. */
+  orgId?: string | null
   image?: string | null
-  user?: { id: string; name: string; email: string; image: string | null } | null
-} = {}) {
+  signedIn?: boolean
+}
+
+// Mirrors what `await authClient.useSession(useFetch)` resolves to: the session
+// payload plus isPending/error. `orgId` rides along on the user.
+function sessionState(options: SessionOptions = {}) {
+  const { orgId = null, image = 'users/user-1/images/profile', signedIn = true } = options
+
   return {
-    data: ref({
-      isAdmin: overrides.isAdmin ?? false,
-      user:
-        overrides.user === undefined
-          ? {
+    data: ref(
+      signedIn
+        ? {
+            user: {
               id: 'user-1',
               name: 'Test User',
               email: 'user@example.com',
-              image: overrides.image === undefined ? 'users/user-1/images/profile' : overrides.image,
-            }
-          : overrides.user,
-    }),
-    pending: ref(false),
+              image,
+              orgId,
+            },
+          }
+        : null,
+    ),
+    isPending: false,
     error: ref(null),
-    refresh: vi.fn(),
   }
 }
 
 beforeEach(() => {
-  useFetchMock.mockReset().mockImplementation((url: string) => {
-    if (String(url).includes('/api/me')) {
-      return meState()
-    }
-    return { data: ref(null), pending: ref(false), error: ref(null), refresh: vi.fn() }
-  })
+  useSessionMock.mockReset().mockResolvedValue(sessionState())
 })
 
 afterEach(() => {
@@ -84,13 +77,8 @@ function hrefs(wrapper: ReturnType<typeof mountSuspended>) {
   )
 }
 
-async function mountShell(overrides: { isAdmin?: boolean; image?: string | null } = {}) {
-  useFetchMock.mockImplementation((url: string) => {
-    if (String(url).includes('/api/me')) {
-      return meState(overrides)
-    }
-    return { data: ref(null), pending: ref(false), error: ref(null), refresh: vi.fn() }
-  })
+async function mountShell(options: SessionOptions = {}) {
+  useSessionMock.mockResolvedValue(sessionState(options))
   const wrapper = await mountSuspended(App, {
     global: { stubs: { NuxtPage: true } },
   })
@@ -122,24 +110,16 @@ describe('application shell (app.vue)', () => {
     // Act
     const wrapper = await mountShell()
 
-    // Assert: the ticket navigation lives in the top bar, not the dashboard page.
-    expect(hrefs(wrapper)).toContain('/tickets')
+    // Assert: the ticket navigation lives in the top bar, not the dashboard
+    // page. Order is asserted where the ordering is decided, not here.
     expect(hrefs(wrapper)).toContain('/chat')
+    expect(hrefs(wrapper)).toContain('/tickets')
     expect(hrefs(wrapper)).toContain('/tickets/new')
   })
 
   it('hides ticket navigation until the user is authenticated', async () => {
-    // Act: no current user yet (session still loading).
-    useFetchMock.mockImplementation((url: string) => {
-      if (String(url).includes('/api/me')) {
-        return meState({ user: null })
-      }
-      return { data: ref(null), pending: ref(false), error: ref(null), refresh: vi.fn() }
-    })
-    const wrapper = await mountSuspended(App, {
-      global: { stubs: { NuxtPage: true } },
-    })
-    await flushPromises()
+    // Act: no session yet, so there is no user to gate on.
+    const wrapper = await mountShell({ signedIn: false })
 
     // Assert: no ticket navigation while unauthenticated.
     expect(wrapper.find('a[href="/tickets"]').exists()).toBe(false)
@@ -148,8 +128,8 @@ describe('application shell (app.vue)', () => {
   })
 
   it('hides "Manage users" from non-admin users', async () => {
-    // Act
-    const wrapper = await mountShell({ isAdmin: false })
+    // Act: a partner user has an orgId, so they are not an admin.
+    const wrapper = await mountShell({ orgId: 'org-a' })
 
     // Assert: no admin-only button in the shell.
     expect(hrefs(wrapper)).not.toContain('/admin')
@@ -157,8 +137,8 @@ describe('application shell (app.vue)', () => {
   })
 
   it('shows "Manage users" to admin users', async () => {
-    // Act
-    const wrapper = await mountShell({ isAdmin: true })
+    // Act: an NPTS user has a null orgId on the session user, so they are admin.
+    const wrapper = await mountShell({ orgId: null })
 
     // Assert
     expect(hrefs(wrapper)).toContain('/admin')

@@ -1,8 +1,8 @@
 <script setup lang="ts">
   import type { DropdownMenuItem } from '@nuxt/ui/runtime/components/DropdownMenu.vue'
+  import { isAdminRole } from '#shared/utils/roles'
   import { authClient } from './utils/auth-client'
   import { clearChatDrafts } from './utils/chat-drafts'
-  import { useCurrentUser } from './composables/useCurrentUser'
 
   const colorMode = useColorMode()
 
@@ -15,7 +15,11 @@
     },
   })
 
-  const { user, isAdmin, pending } = await useCurrentUser()
+  // The session user is the single source of truth for identity and role:
+  // Better Auth returns orgId on `user` (see server/utils/auth.ts).
+  const { data: session } = await authClient.useSession(useFetch)
+  const user = computed(() => session.value?.user ?? null)
+  const isAdmin = computed(() => isAdminRole(user.value?.orgId))
 
   const selectedFile = ref<File | null>(null)
   const imagePreview = ref<string>('')
@@ -158,7 +162,7 @@
             </UButton>
 
             <UDropdownMenu
-              v-if="user && !pending"
+              v-if="user"
               :items="accountMenuItems"
             >
               <template #default="{ open }">
