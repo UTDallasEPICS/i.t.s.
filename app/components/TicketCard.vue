@@ -2,7 +2,7 @@
   import { updateTicketSchema } from '#shared/tickets'
   import type { TicketDetail } from '../types/ticket'
 
-  const props = defineProps<{ ticketId: number }>()
+  const props = defineProps<{ ticketId: number, showChatAction?: boolean }>()
   const {
     data: ticket,
     status,
@@ -13,7 +13,24 @@
   const saving = ref(false)
   const saveError = ref('')
   const saved = ref(false)
+  const openingChat = ref(false)
+  const chatError = ref('')
   const draft = reactive({ title: '', description: '' })
+
+  async function openChat() {
+    if (openingChat.value) return
+    openingChat.value = true
+    chatError.value = ''
+    const id = props.ticketId
+    try {
+      const result = await $fetch<{ threadId: number }>(`/api/tickets/${id}/chat`, { method: 'POST' })
+      if (props.ticketId === id) await navigateTo(`/chat/${result.threadId}`)
+    } catch {
+      if (props.ticketId === id) chatError.value = 'Could not open the conversation. Please try again.'
+    } finally {
+      openingChat.value = false
+    }
+  }
 
   function startEditing() {
     if (!ticket.value?.canEdit) return
@@ -51,6 +68,7 @@
       editing.value = false
       saved.value = false
       saveError.value = ''
+      chatError.value = ''
     }
   )
 </script>
@@ -79,6 +97,12 @@
         </div>
       </template>
       <div class="space-y-6">
+        <div v-if="showChatAction" class="space-y-2">
+          <UButton :loading="openingChat" :disabled="openingChat" icon="i-lucide-messages-square" @click="openChat">
+            {{ ticket.chatThreadId === null ? 'Create chat' : ticket.isChatMember ? 'Open chat' : 'Join chat' }}
+          </UButton>
+          <p v-if="chatError" role="alert" class="text-error text-sm">{{ chatError }}</p>
+        </div>
         <p v-if="saved" role="status">Changes saved.</p>
         <UForm
           v-if="editing"
