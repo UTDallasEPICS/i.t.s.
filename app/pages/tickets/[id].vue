@@ -56,8 +56,6 @@
 
   function onStatusUpdated(updated: TicketDetail) {
     if (ticket.value) ticket.value = updated
-    // Reflect new status in the ticket list without a full page reload.
-    refreshNuxtData('tickets')
   }
 </script>
 
