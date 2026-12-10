@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Peer } from 'crossws'
 import {
   publishChatMessage,
+  publishReadUpdate,
   publishThreadCreated,
   subscribePeer,
   subscribeUserToThread,
@@ -36,6 +37,28 @@ const thread = {
 }
 
 describe('chat ws hub', () => {
+  it('delivers the exact private read update to both reader sessions only', () => {
+    const first = fakePeer('reader')
+    const second = fakePeer('reader')
+    const otherMember = fakePeer('other')
+    const disconnected = fakePeer('reader')
+    subscribePeer('reader', [2], first)
+    subscribePeer('reader', [2], second)
+    subscribePeer('other', [2], otherMember)
+    subscribePeer('reader', [2], disconnected)
+    unsubscribePeer(disconnected)
+    try {
+      publishReadUpdate('reader', 2)
+      const frame = JSON.stringify({ type: 'read.updated', threadId: 2 })
+      expect(first.send).toHaveBeenCalledExactlyOnceWith(frame)
+      expect(second.send).toHaveBeenCalledExactlyOnceWith(frame)
+      expect(otherMember.send).not.toHaveBeenCalled()
+      expect(disconnected.send).not.toHaveBeenCalled()
+    } finally {
+      for (const peer of [first, second, otherMember, disconnected]) unsubscribePeer(peer)
+    }
+  })
+
   it('adds every connected peer of a joining user without subscribing outsiders', () => {
     const first = fakePeer('a')
     const second = fakePeer('a')

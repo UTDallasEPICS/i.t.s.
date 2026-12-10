@@ -89,7 +89,12 @@
           <h1 class="text-2xl font-bold break-words">{{ ticket.title }}</h1>
           <div class="flex items-center justify-between gap-4">
             <TicketStatusBadge :status="ticket.status" />
-            <!-- #48: mount the NPTS status control here and refresh after it saves. -->
+            <TicketStatusControl
+              v-if="ticket.canUpdateStatus"
+              :key="ticket.id"
+              :ticket="ticket"
+              @updated="ticket = $event"
+            />
             <UButton v-if="ticket.canEdit && !editing" variant="outline" @click="startEditing"
               >Edit ticket</UButton
             >

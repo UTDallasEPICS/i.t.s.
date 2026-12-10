@@ -213,6 +213,7 @@ describe('shared ticket reads', () => {
       canEdit: true,
       chatThreadId: null,
       isChatMember: false,
+      canUpdateStatus: false,
     })
     expect(await (await request('/4')).json()).toMatchObject({
       userId: null,

@@ -91,6 +91,7 @@ export function readAccessibleTicket(
     githubIssueUrl,
     canEdit: ticket.userId === currentUser.id && ticket.status === 'open',
     isChatMember: !!membership,
+    canUpdateStatus: isAdmin(currentUser.orgId),
   }
 }
 
