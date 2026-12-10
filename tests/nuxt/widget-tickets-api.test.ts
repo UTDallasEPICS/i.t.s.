@@ -155,6 +155,15 @@ describe('POST /api/widget/tickets', () => {
     )
   })
 
+  it('falls back to the stored URL for an npts.tech project without a subdomain', async () => {
+    db.insert(project)
+      .values({ id: 9, name: 'Legacy', githubRepo: 'example/legacy', projectPartnerId: 'org-a', stageUrl: 'https://legacy-stage.npts.tech' })
+      .run()
+    const response = await request(validTicket, { origin: 'https://legacy-stage.npts.tech' })
+    expect(response.status).toBe(201)
+    expect(db.select().from(tickets).get()?.projectId).toBe(9)
+  })
+
   it('does not save a ticket when the GitHub issue cannot be created', async () => {
     vi.mocked(createGitHubIssue).mockRejectedValue(
       Object.assign(new Error('boom'), { statusCode: 502 })

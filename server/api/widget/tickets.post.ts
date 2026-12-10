@@ -41,17 +41,14 @@ function originOf(value: string | null | undefined) {
 const projectColumns = { id: project.id, githubRepo: project.githubRepo }
 
 // Sites on npts.tech are found by the project's subdomain, which both the stage
-// and prod hosts carry. Any other site (custom domains, localhost) is found by
-// its stored stage or prod URL.
+// and prod hosts carry. Otherwise (custom domains, localhost, or an npts.tech
+// project with no subdomain set yet) the project is found by its stage or prod URL.
 function findProjectByOrigin(header: string | null | undefined) {
   const site = parseNptsOrigin(header)
-  if (site) {
-    return db
-      .select(projectColumns)
-      .from(project)
-      .where(eq(project.subdomain, site.subdomain))
-      .get()
-  }
+  const bySubdomain = site
+    ? db.select(projectColumns).from(project).where(eq(project.subdomain, site.subdomain)).get()
+    : undefined
+  if (bySubdomain) return bySubdomain
 
   const origin = originOf(header)
   if (!origin) return undefined
