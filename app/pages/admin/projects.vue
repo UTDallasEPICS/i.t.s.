@@ -1,5 +1,4 @@
 <script setup lang="ts">
-  import { onClickOutside } from '@vueuse/core'
   definePageMeta({
     middleware: 'npts',
   })
@@ -15,12 +14,13 @@
   }
   const searchQuery = ref('')
   const searchOpen = ref(false)
-  // Close the search dropdown when clicking outside
+  // Close the search dropdown when focus leaves the search box and its results
   const searchContainer = ref<HTMLElement | null>(null)
-
-  onClickOutside(searchContainer, () => {
-    searchOpen.value = false
-  })
+  function onSearchFocusOut(event: FocusEvent) {
+    if (!searchContainer.value?.contains(event.relatedTarget as Node | null)) {
+      searchOpen.value = false
+    }
+  }
   const searchResults = computed(() => {
     const query = searchQuery.value.trim().toLowerCase()
 
@@ -99,8 +99,7 @@
     </div>
 
     <!-- Project Search -->
-    <!-- Project Search -->
-    <div ref="searchContainer" class="relative mb-6">
+    <div ref="searchContainer" class="relative mb-6" @focusout="onSearchFocusOut">
       <UInput
         v-model="searchQuery"
         icon="i-lucide-search"
