@@ -1,5 +1,6 @@
 <script setup lang="ts">
   import { computed, nextTick, onMounted, ref, watch } from 'vue'
+  import ChatMessageBody from './ChatMessageBody.vue'
   import MessageInput from './MessageInput.vue'
   import { CHAT_MESSAGE_MAX_LENGTH } from '#shared/chat-limits'
   import { useChatThread } from '../../composables/useChatThread'
@@ -196,7 +197,7 @@
           "
         >
           <p class="text-xs font-medium">{{ authorName(message.userId) }}</p>
-          <p class="text-sm break-words whitespace-pre-wrap">{{ message.plainTextBody }}</p>
+          <ChatMessageBody :text="message.plainTextBody" />
           <p class="text-muted mt-1 text-right text-[11px]">
             {{ formatTimestamp(message.createdAt) }}
           </p>

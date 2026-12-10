@@ -91,6 +91,7 @@ Login requires an email address that already exists in the database.
 **To get your OTP:**
 
 - Check your configured email inbox.
+- **Or**, run `pnpm dev:otp` to print the newest sign-in code (email, creation time, code, expiry).
 - **Or**, run `pnpm db:studio` to open **Drizzle Studio** and look in the `verification` table.
 
 ## Project Structure
@@ -111,6 +112,7 @@ Topic guides live in the [`docs/`](docs/) directory:
 - [`docs/better_auth.md`](docs/better_auth.md) — Better Auth setup and usage.
 - [`docs/file_upload_and_serve.md`](docs/file_upload_and_serve.md) — Uploading and serving files.
 - [`docs/mcp.md`](docs/mcp.md) — Recommended MCP servers for AI coding assistants.
+- [`docs/widget_integration.md`](docs/widget_integration.md) — Embedding the support widget on a project site.
 
 ## Testing
 
