@@ -186,6 +186,7 @@ const conversationTitle = (thread: ConversationView) => {
               :adapter="adapter"
               :read-only="!selected.isMember"
               :thread-id="selected.id"
+              :panel-open-by-default="selected.hasLinkedTicket"
               :current-user-id="currentUserId"
               :first-unread-message-id="selected.firstUnreadMessageId"
               :mark-read="selected.isMember ? (messageId: number) => markRead(selected!.id, messageId) : undefined"
@@ -193,6 +194,18 @@ const conversationTitle = (thread: ConversationView) => {
               :title="conversationTitle(selected)">
               <template #read-only-action>
                 <UButton type="button" :loading="joining" @click="joinConversation">Join conversation</UButton>
+              </template>
+              <template #details>
+                <UTabs :items="[{ label: 'Ticket', value: 'ticket', slot: 'ticket' }]" default-value="ticket" class="w-full">
+                  <template #ticket>
+                    <TicketCard v-if="selected.linkedTicketId" :key="selected.linkedTicketId" :ticket-id="selected.linkedTicketId" />
+                    <UEmpty v-else icon="i-lucide-ticket" title="No linked ticket" description="Create a ticket for your project." variant="naked" size="sm">
+                      <template #actions>
+                        <UButton :to="{ path: '/tickets/new', query: { projectId: String(selected.projectId) } }">Create ticket</UButton>
+                      </template>
+                    </UEmpty>
+                  </template>
+                </UTabs>
               </template>
             </ChatThread>
           </div>

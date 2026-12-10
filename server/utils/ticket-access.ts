@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
 import { createError, type H3Event } from 'h3'
-import { project, tickets, user } from '../db/schema'
+import { chatThreadMembers, chatThreads, project, tickets, user } from '../db/schema'
 import { isAdmin } from './authorization'
 import { db } from './db'
 import { requireUser } from './session'
@@ -62,6 +62,7 @@ export function readAccessibleTicket(
       description: tickets.description,
       userId: tickets.userId,
       githubIssueId: tickets.githubIssueId,
+      chatThreadId: tickets.chatThreadId,
       submitterName: user.name,
       githubRepo: project.githubRepo,
     })
@@ -71,6 +72,11 @@ export function readAccessibleTicket(
     .where(and(eq(tickets.id, id), projectAccessScope(currentUser)))
     .get()
   if (!ticket) throw createError({ statusCode: 404, statusMessage: 'Ticket not found' })
+  const membership = ticket.chatThreadId === null ? undefined : reader.select({ id: chatThreadMembers.threadId })
+    .from(chatThreadMembers)
+    .innerJoin(chatThreads, eq(chatThreads.id, chatThreadMembers.threadId))
+    .where(and(eq(chatThreadMembers.threadId, ticket.chatThreadId), eq(chatThreadMembers.userId, currentUser.id), eq(chatThreads.projectId, ticket.projectId)))
+    .get()
   const { githubRepo, ...detail } = ticket
   // The integration stores issue numbers. Until other ID formats have a contract,
   // display them as text; never turn an arbitrary database value into a URL.
@@ -84,6 +90,7 @@ export function readAccessibleTicket(
     ...detail,
     githubIssueUrl,
     canEdit: ticket.userId === currentUser.id && ticket.status === 'open',
+    isChatMember: !!membership,
     canUpdateStatus: isAdmin(currentUser.orgId),
   }
 }

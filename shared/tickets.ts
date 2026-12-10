@@ -46,10 +46,11 @@ export type TicketSummary = Pick<Ticket, 'id' | 'title' | 'status' | 'projectId'
   projectName: string
 }
 export type TicketDetail = TicketSummary &
-  Pick<Ticket, 'description' | 'userId' | 'githubIssueId'> & {
+  Pick<Ticket, 'description' | 'userId' | 'githubIssueId' | 'chatThreadId'> & {
     submitterName: string | null
     githubIssueUrl: string | null
     canEdit: boolean
+    isChatMember: boolean
     /** True when the authenticated user is an NPTS member who may update the status. */
     canUpdateStatus: boolean
   }

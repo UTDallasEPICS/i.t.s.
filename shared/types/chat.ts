@@ -29,6 +29,8 @@ export type ConversationView = {
   projectName: string
   organizationName: string
   isMember: boolean
+  hasLinkedTicket: boolean
+  linkedTicketId: number | null
   hasUnread?: boolean
   firstUnreadMessageId?: number | null
   closedAt: string | null

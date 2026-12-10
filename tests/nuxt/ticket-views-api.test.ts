@@ -3,11 +3,14 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, createRouter, defineEventHandler, toWebHandler, type H3EventContext } from 'h3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import { eq } from 'drizzle-orm'
-import { organization, project, tickets, user } from '../../server/db/schema'
+import { chatThreadMembers, chatThreadMessages, chatThreads, organization, project, tickets, user } from '../../server/db/schema'
 import { db } from '../../server/utils/db'
 import listHandler from '../../server/api/tickets/index.get'
 import detailHandler from '../../server/api/tickets/[id].get'
 import editHandler from '../../server/api/tickets/[id].patch'
+import chatHandler from '../../server/api/tickets/[id]/chat.post'
+
+vi.mock('../../server/utils/chat/events', () => ({ emitChatMemberJoined: vi.fn(), emitChatThreadCreated: vi.fn() }))
 
 vi.mock('../../server/utils/db', async () => {
   const { default: Database } = await import('better-sqlite3')
@@ -31,6 +34,7 @@ function request(path = '', identity: string | null = 'a', body?: unknown) {
   router.get('/api/tickets', listHandler)
   router.get('/api/tickets/:id', detailHandler)
   router.patch('/api/tickets/:id', editHandler)
+  router.post('/api/tickets/:id/chat', chatHandler)
   app.use(router)
   return toWebHandler(app)(
     new Request(`http://localhost/api/tickets${path}`, {
@@ -40,10 +44,21 @@ function request(path = '', identity: string | null = 'a', body?: unknown) {
     })
   )
 }
+function chatRequest(ticketId: number, identity: string | null) {
+  const app = createApp()
+  app.use(defineEventHandler(event => { event.context.user = identity ? { id: identity } as H3EventContext['user'] : undefined }))
+  const router = createRouter()
+  router.post('/api/tickets/:id/chat', chatHandler)
+  app.use(router)
+  return toWebHandler(app)(new Request(`http://localhost/api/tickets/${ticketId}/chat`, { method: 'POST' }))
+}
 const edit = { title: '  Revised title  ', description: '  Revised description  ' }
 
 beforeEach(() => {
   db.delete(tickets).run()
+  db.delete(chatThreadMessages).run()
+  db.delete(chatThreadMembers).run()
+  db.delete(chatThreads).run()
   db.delete(project).run()
   db.delete(user).run()
   db.delete(organization).run()
@@ -61,6 +76,7 @@ beforeEach(() => {
       { id: 'b', name: 'Bob', email: 'b@example.com', orgId: 'org-b' },
       { id: 'npts', name: 'NPTS', email: 'n@example.com', orgId: null },
       { id: 'empty', name: 'Empty', email: 'e@example.com', orgId: 'empty' },
+      { id: 'archived', name: 'Archived', email: 'archived@example.com', orgId: 'org-a', isArchived: true },
     ])
     .run()
   db.insert(project)
@@ -113,6 +129,30 @@ beforeEach(() => {
 })
 
 describe('shared ticket reads', () => {
+  it('creates one ticket chat and joins any user with ticket access', async () => {
+    expect((await chatRequest(1, 'b')).status).toBe(404)
+    expect(db.select().from(chatThreads).all()).toHaveLength(0)
+    const first = await (await chatRequest(1, 'a')).json()
+    expect(db.select().from(chatThreadMembers).all().map(member => member.userId).sort()).toEqual(['a', 'colleague'])
+    const second = await (await chatRequest(1, 'colleague')).json()
+    const admin = await (await chatRequest(1, 'npts')).json()
+    expect(second.threadId).toBe(first.threadId)
+    expect(admin.threadId).toBe(first.threadId)
+    expect((await (await chatRequest(1, 'a')).json()).threadId).toBe(first.threadId)
+    expect(db.select().from(chatThreads).all()).toHaveLength(1)
+    expect(db.select().from(chatThreads).get()?.name).toBe('Ticket #1: Own ticket')
+    expect(db.select().from(chatThreadMembers).all()).toHaveLength(3)
+    expect(await (await request('/1', 'colleague')).json()).toMatchObject({ chatThreadId: first.threadId, isChatMember: true })
+    expect(await (await request('/1', 'a')).json()).toMatchObject({ chatThreadId: first.threadId, isChatMember: true })
+    expect((await chatRequest(1, null)).status).toBe(401)
+  })
+  it('starts a user joining an existing ticket chat at the latest message', async () => {
+    const { threadId } = await (await chatRequest(1, 'a')).json()
+    const message = db.insert(chatThreadMessages).values({ threadId, userId: 'a', plainTextBody: 'Hi' }).returning().get()
+    await chatRequest(1, 'npts')
+    const joined = db.select().from(chatThreadMembers).all().find(member => member.userId === 'npts')
+    expect(joined?.lastReadMessageId).toBe(message.id)
+  })
   it('returns every ticket in the partner organization, newest first with stable ties', async () => {
     const response = await request()
     expect(response.status).toBe(200)
@@ -179,6 +219,8 @@ describe('shared ticket reads', () => {
       githubIssueId: null,
       githubIssueUrl: null,
       canEdit: true,
+      chatThreadId: null,
+      isChatMember: false,
       canUpdateStatus: false,
     })
     expect(await (await request('/4')).json()).toMatchObject({

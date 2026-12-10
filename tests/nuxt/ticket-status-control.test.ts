@@ -23,6 +23,8 @@ const baseTicket: TicketDetail = {
   githubIssueId: null,
   githubIssueUrl: null,
   canEdit: false,
+  chatThreadId: null,
+  isChatMember: false,
   canUpdateStatus: true,
 }
 

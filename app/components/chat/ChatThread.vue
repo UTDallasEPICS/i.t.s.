@@ -6,6 +6,7 @@
   import { useChatThread } from '../../composables/useChatThread'
   import { useChatDraft } from '../../composables/useChatDraft'
   import type { ChatAdapter } from '../../types/chat'
+  import type { SplitterItem } from '@nuxt/ui'
 
   /**
    * Reusable thread UI. It knows nothing about ITS auth or routing: everything
@@ -25,6 +26,7 @@
     authorNames?: Record<string, string>
     title?: string
     readOnly?: boolean
+    panelOpenByDefault?: boolean
     markRead?: (messageId: number) => Promise<void>
     firstUnreadMessageId?: number | null
   }>()
@@ -49,6 +51,26 @@
   const initialUnreadMessageId = props.firstUnreadMessageId
   const following = ref(!initialUnreadMessageId)
   const unseenMessages = ref(false)
+  const splitter = ref<{ panelsRef: { collapse: () => void; expand: () => void }[] } | null>(null)
+  const panelOpen = ref(props.panelOpenByDefault ?? false)
+  const panelOpened = ref(panelOpen.value)
+  const animatingPanel = ref(false)
+  let animationTimer: ReturnType<typeof setTimeout> | undefined
+  const panels: SplitterItem[] = [
+    { slot: 'conversation', defaultSize: panelOpen.value ? 70 : 100, minSize: 40, class: 'min-w-0' },
+    { slot: 'details', defaultSize: panelOpen.value ? 30 : 0, minSize: 20, maxSize: 60, collapsible: true, collapsedSize: 0, class: 'min-w-0' },
+  ]
+
+  function togglePanel(event: MouseEvent) {
+    const panel = splitter.value?.panelsRef[1]
+    clearTimeout(animationTimer)
+    animatingPanel.value = event.detail > 0
+    if (animatingPanel.value) animationTimer = setTimeout(() => { animatingPanel.value = false }, 200)
+    if (panelOpen.value) panel?.collapse()
+    else panel?.expand()
+  }
+
+  onScopeDispose(() => clearTimeout(animationTimer))
   let lastConfirmedRead = 0
   let markingRead = false
   let retryTimer: ReturnType<typeof setTimeout> | undefined
@@ -218,17 +240,41 @@
 </script>
 
 <template>
+  <USplitter
+    id="chat-thread-splitter"
+    ref="splitter"
+    :items="panels"
+    class="chat-splitter h-full min-w-0 overflow-hidden rounded-lg border border-gray-200 dark:border-gray-800"
+    :class="{ 'chat-splitter-animating': animatingPanel }"
+    :ui="{ handle: 'w-px bg-transparent data-[state=hover]:bg-gray-300 data-[state=drag]:bg-gray-300 dark:data-[state=hover]:bg-gray-600 dark:data-[state=drag]:bg-gray-600' }"
+    @collapse="(index) => { if (index === 1) panelOpen = false }"
+    @expand="(index) => { if (index === 1) { panelOpen = true; panelOpened = true } }"
+    @dragging="(_index, dragging) => { if (dragging) animatingPanel = false }"
+  >
+    <template #conversation>
   <section
-    class="flex h-full min-h-0 flex-col rounded-lg border border-gray-200 dark:border-gray-800"
+    class="flex h-full min-h-0 min-w-0 flex-1 flex-col"
     aria-label="Conversation"
   >
     <header
       class="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-3 dark:border-gray-800"
     >
       <h2 class="text-base font-semibold">{{ title ?? 'Conversation' }}</h2>
-      <p v-if="adapter.subscribe" role="status" class="text-muted text-xs">
-        {{ connectionLabel }}
-      </p>
+      <div class="flex shrink-0 items-center gap-2">
+        <p v-if="adapter.subscribe" role="status" class="text-muted text-xs">
+          {{ connectionLabel }}
+        </p>
+        <UButton
+          type="button"
+          color="neutral"
+          variant="ghost"
+          :icon="panelOpen ? 'i-lucide-panel-right-close' : 'i-lucide-panel-right-open'"
+          :aria-label="panelOpen ? 'Hide right panel' : 'Show right panel'"
+          :aria-expanded="panelOpen"
+          aria-controls="chat-thread-details"
+          @click="togglePanel"
+        />
+      </div>
     </header>
 
     <div
@@ -329,4 +375,19 @@
       </template>
     </form>
   </section>
+    </template>
+    <template #details>
+      <aside v-show="panelOpen" id="chat-thread-details" class="h-full min-w-0 flex-1 overflow-y-auto border-l border-gray-200 p-4 dark:border-gray-800" aria-label="Conversation details">
+        <slot v-if="panelOpened" name="details" />
+      </aside>
+    </template>
+  </USplitter>
 </template>
+
+<style scoped>
+@media (prefers-reduced-motion: no-preference) {
+  .chat-splitter-animating :deep([data-slot='panel']) {
+    transition: flex-grow 200ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+}
+</style>
