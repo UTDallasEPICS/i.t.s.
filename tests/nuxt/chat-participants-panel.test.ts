@@ -16,7 +16,7 @@ describe('conversation participants panel', () => {
       { id: 'a', name: 'Ada', email: 'a@example.com', orgId: 'org', organizationName: 'Partner' },
       { id: 'b', name: 'Bea', email: 'b@example.com', orgId: null, organizationName: null },
     ]).mockResolvedValueOnce({ added: ['b'] })
-    const wrapper = await mountSuspended(ParticipantsPanel, { props: { threadId: 1, isMember: true, closed: false, members: [{ id: 'a', name: 'Ada', organizationName: 'Partner' }] } })
+    const wrapper = await mountSuspended(ParticipantsPanel, { props: { threadId: 1, canAdd: true, closed: false, members: [{ id: 'a', name: 'Ada', organizationName: 'Partner' }] } })
     expect(wrapper.text()).toContain('Ada')
     await wrapper.findAll('button').find(button => button.text() === 'Add participants')!.trigger('click')
     await flushPromises()
@@ -31,7 +31,7 @@ describe('conversation participants panel', () => {
   })
 
   it('does not offer adding participants to a preview', async () => {
-    const wrapper = await mountSuspended(ParticipantsPanel, { props: { threadId: 1, isMember: false, closed: false, members: [] } })
+    const wrapper = await mountSuspended(ParticipantsPanel, { props: { threadId: 1, canAdd: false, closed: false, members: [] } })
     expect(wrapper.text()).not.toContain('Add participants')
     wrapper.unmount()
   })

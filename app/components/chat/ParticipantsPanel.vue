@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import type { ConversationMember, PersonView } from '#shared/types/chat'
 import PeoplePicker from './PeoplePicker.vue'
 
-const props = defineProps<{ threadId: number, members: ConversationMember[], isMember: boolean, closed: boolean }>()
+const props = defineProps<{ threadId: number, members: ConversationMember[], canAdd: boolean, closed: boolean }>()
 const emit = defineEmits<{ updated: [] }>()
 const choosing = ref(false)
 const loading = ref(false)
@@ -46,7 +46,7 @@ async function addParticipants() {
 <template>
   <section class="space-y-4" aria-label="Conversation participants">
     <h2 class="font-semibold">Participants</h2>
-    <UButton v-if="isMember && !closed && !choosing" type="button" variant="outline" icon="i-lucide-user-plus" @click="showPicker">Add participants</UButton>
+    <UButton v-if="canAdd && !closed && !choosing" type="button" variant="outline" icon="i-lucide-user-plus" @click="showPicker">Add participants</UButton>
     <div v-if="choosing" class="space-y-3">
       <p v-if="loading" role="status" class="text-muted text-sm">Loading people…</p>
       <template v-else-if="!error || people.length">

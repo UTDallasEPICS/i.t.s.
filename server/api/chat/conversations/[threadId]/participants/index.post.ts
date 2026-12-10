@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull, or } from 'drizzle-orm'
 import { createError, defineEventHandler, getRouterParam, readBody } from 'h3'
 import { z } from 'zod'
 import { chatThreadMembers, chatThreads, project, user } from '~~/server/db/schema'
+import { requireAdmin } from '~~/server/utils/authorization'
 import { requireThreadAccess } from '~~/server/utils/chat/access'
 import { emitChatMemberJoined, emitChatThreadCreated } from '~~/server/utils/chat/events'
 import { db } from '~~/server/utils/db'
@@ -11,6 +12,7 @@ const schema = z.strictObject({ memberIds: z.array(z.string().min(1)).min(1).max
 
 export default defineEventHandler(async (event) => {
   const currentUser = requireUser(event)
+  await requireAdmin(currentUser.id)
   const id = Number(getRouterParam(event, 'threadId'))
   if (!Number.isSafeInteger(id) || id <= 0) throw createError({ statusCode: 400, statusMessage: 'Invalid thread id' })
   await requireThreadAccess(currentUser.id, id)

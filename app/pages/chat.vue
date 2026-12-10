@@ -207,7 +207,7 @@ const conversationTitle = (thread: ConversationView) => {
                     </UEmpty>
                   </template>
                   <template #participants>
-                    <ParticipantsPanel :thread-id="selected.id" :members="selected.members" :is-member="selected.isMember" :closed="!!selected.closedAt" @updated="refresh()" />
+                    <ParticipantsPanel :thread-id="selected.id" :members="selected.members" :can-add="isAdmin && selected.isMember" :closed="!!selected.closedAt" @updated="refresh()" />
                   </template>
                 </UTabs>
               </template>
