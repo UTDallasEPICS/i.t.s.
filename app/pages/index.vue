@@ -3,10 +3,10 @@
 
   const { data: session } = await authClient.useSession(useFetch)
 
-  // Index redirects to the default route after login (tickets) for signed-in
+  // Index redirects to the default route after login (chat) for signed-in
   // users, and to the login page for everyone else.
   if (session.value) {
-    await navigateTo('/tickets', { external: true })
+    await navigateTo('/chat', { external: true })
   } else {
     await navigateTo('/auth', { external: true })
   }

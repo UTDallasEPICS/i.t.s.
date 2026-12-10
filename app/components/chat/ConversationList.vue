@@ -59,14 +59,18 @@ const firstName = (fullName: string) => {
       :key="thread.id"
       :to="'/chat/' + thread.id"
       :aria-current="selectedId === thread.id ? 'page' : undefined"
-      class="block w-full rounded-lg border px-4 py-3 text-left transition-colors"
-      :class="
+      class="relative ml-3 block w-[calc(100%-0.75rem)] rounded-lg border px-4 py-3 text-left transition-colors"
+      :class="[
         selectedId === thread.id
           ? 'border-primary bg-primary/5'
-          : 'border-gray-200 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800'
-      "
+          : 'border-gray-200 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800',
+        thread.hasUnread ? 'before:bg-primary before:absolute before:top-2.5 before:bottom-2.5 before:-left-3 before:w-1 before:rounded-full' : ''
+      ]"
     >
-      <span class="block truncate text-sm font-semibold">{{ conversationTitle(thread) }}</span>
+      <span class="flex items-center text-sm font-semibold">
+        <span class="truncate">{{ conversationTitle(thread) }}</span>
+        <span v-if="thread.hasUnread" class="sr-only">Unread messages</span>
+      </span>
       <span class="text-muted mt-1 block truncate text-xs">
         {{ thread.projectName }} · {{ thread.organizationName }}
       </span>

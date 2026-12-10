@@ -74,6 +74,9 @@ export const project = sqliteTable('project', {
   name: text('name').notNull(),
   stageUrl: text('stageUrl'),
   prodUrl: text('prodUrl'),
+  // NPTS infra `subdomain_name`, ex: `support` for support-stage.npts.tech and support.npts.tech.
+  // The widget uses it to find the project from the page origin.
+  subdomain: text('subdomain').unique(),
   // repo `full_name`. ex: `UTDallasEPICS/ITS`
   githubRepo: text('githubRepo').notNull(),
   projectPartnerId: text('projectPartnerId')
@@ -94,10 +97,12 @@ export const tickets = sqliteTable('tickets', {
   description: text('description').notNull(),
   timestamp: text('timestamp').notNull(),
   githubIssueId: text('githubIssueId'),
+  chatThreadId: integer('chatThreadId').references(() => chatThreads.id, { onDelete: 'set null' }),
 }, (table) => [
   index('tickets_projectId_idx').on(table.projectId),
   index('tickets_userId_idx').on(table.userId),
   uniqueIndex('tickets_githubIssueId_unique').on(table.githubIssueId),
+  uniqueIndex('tickets_chatThreadId_unique').on(table.chatThreadId),
 ])
 
 export const chatThreads = sqliteTable('chat_threads', {
@@ -126,6 +131,7 @@ export const chatThreadMembers = sqliteTable('chat_thread_members', {
   threadId: integer('thread_id').references(() => chatThreads.id).notNull(),
   userId: text('user_id').references(() => user.id).notNull(),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  lastReadMessageId: integer('last_read_message_id').notNull().default(0),
 }, (table) => [
   primaryKey({columns: [table.threadId, table.userId]}),
   index('chat_thread_members_user_idx').on(table.userId)

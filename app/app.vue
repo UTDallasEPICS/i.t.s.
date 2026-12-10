@@ -1,8 +1,8 @@
 <script setup lang="ts">
   import type { DropdownMenuItem } from '@nuxt/ui/runtime/components/DropdownMenu.vue'
+  import { isAdminRole } from '#shared/utils/roles'
   import { authClient } from './utils/auth-client'
   import { clearChatDrafts } from './utils/chat-drafts'
-  import { useCurrentUser } from './composables/useCurrentUser'
 
   const colorMode = useColorMode()
 
@@ -15,7 +15,11 @@
     },
   })
 
-  const { user, isAdmin, pending } = await useCurrentUser()
+  // The session user is the single source of truth for identity and role:
+  // Better Auth returns orgId on `user` (see server/utils/auth.ts).
+  const { data: session } = await authClient.useSession(useFetch)
+  const user = computed(() => session.value?.user ?? null)
+  const isAdmin = computed(() => isAdminRole(user.value?.orgId))
 
   const selectedFile = ref<File | null>(null)
   const imagePreview = ref<string>('')
@@ -134,15 +138,11 @@
           </NuxtLink>
 
           <div class="flex items-center gap-2">
-            <!-- Navigation only appears once the user is authenticated. Neutral buttons (no color). -->
-            <UButton v-if="user" to="/tickets" variant="ghost">View tickets</UButton>
             <UButton v-if="user" to="/chat" variant="ghost">Chat</UButton>
+            <UButton v-if="user" to="/tickets" variant="ghost">View tickets</UButton>
             <UButton v-if="user" to="/tickets/new" variant="ghost">New ticket</UButton>
             <UButton v-if="isAdmin" to="/admin" variant="ghost">Manage users</UButton>
 
-            <!-- Theme toggle sits to the left of the profile/account button. Both icons stay mounted so
-                 the icon reflects the resolved theme (including a "system" preference) instead of being
-                 fixed to the sun. -->
             <UButton
               color="neutral"
               variant="ghost"
@@ -162,7 +162,7 @@
             </UButton>
 
             <UDropdownMenu
-              v-if="user && !pending"
+              v-if="user"
               :items="accountMenuItems"
             >
               <template #default="{ open }">
