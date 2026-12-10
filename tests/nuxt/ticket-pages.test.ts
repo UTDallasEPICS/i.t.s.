@@ -48,6 +48,7 @@ const detail: TicketDetail = {
   canEdit: true,
   chatThreadId: null,
   isChatMember: false,
+  canUpdateStatus: false,
 }
 let wrapper: VueWrapper
 const status = ref('success')

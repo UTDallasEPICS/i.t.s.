@@ -11,6 +11,7 @@ import participants from '../../server/api/chat/conversations/[threadId]/partici
 import addParticipants from '../../server/api/chat/conversations/[threadId]/participants/index.post'
 import history from '../../server/api/chat/threads/[threadId]/messages.get'
 import send from '../../server/api/chat/threads/[threadId]/messages.post'
+import markRead from '../../server/api/chat/threads/[threadId]/read.post'
 import { emitChatMemberJoined, emitChatThreadCreated } from '../../server/utils/chat/events'
 
 vi.mock('../../server/utils/db', async () => {
@@ -41,6 +42,7 @@ function request(path: string, userId: string, method = 'GET', body?: unknown) {
   router.post('/api/chat/conversations/:threadId/participants', addParticipants)
   router.get('/api/chat/threads/:threadId/messages', history)
   router.post('/api/chat/threads/:threadId/messages', send)
+  router.post('/api/chat/threads/:threadId/read', markRead)
   app.use(router)
   return toWebHandler(app)(new Request(`http://localhost${path}`, {
     method, ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
@@ -71,21 +73,22 @@ beforeEach(() => {
 const payload = { projectId: 1, memberIds: ['partner'], message: 'Hello' }
 
 describe('partner conversations', () => {
-  it('allows members to add eligible participants and rejects unauthorized or invalid additions', async () => {
+  it('allows admin members to add eligible participants and rejects partners or invalid additions', async () => {
     const { thread } = await (await request('/api/chat/conversations', 'npts', 'POST', payload)).json()
     const path = `/api/chat/conversations/${thread.id}/participants`
-    expect((await request(path, 'outsider')).status).toBe(404)
+    expect((await request(path, 'outsider')).status).toBe(403)
+    expect((await request(path, 'partner')).status).toBe(403)
     expect((await request(path, 'other-npts')).status).toBe(404)
-    const options = await (await request(path, 'partner')).json()
+    const options = await (await request(path, 'npts')).json()
     expect(options.map((person: { id: string }) => person.id)).toContain('other-npts')
     expect(options.map((person: { id: string }) => person.id)).not.toContain('outsider')
     expect(options.map((person: { id: string }) => person.id)).not.toContain('archived')
-    expect((await request(path, 'partner', 'POST', { memberIds: ['other-npts', 'outsider'] })).status).toBe(400)
-    expect((await request(path, 'outsider', 'POST', { memberIds: ['other-npts'] })).status).toBe(404)
-    expect((await request(path, 'partner', 'POST', { memberIds: ['other-npts'] })).status).toBe(200)
+    expect((await request(path, 'npts', 'POST', { memberIds: ['other-npts', 'outsider'] })).status).toBe(400)
+    expect((await request(path, 'partner', 'POST', { memberIds: ['other-npts'] })).status).toBe(403)
+    expect((await request(path, 'npts', 'POST', { memberIds: ['other-npts'] })).status).toBe(200)
     expect(emitChatMemberJoined).toHaveBeenCalledWith('other-npts', thread.id)
     expect(emitChatThreadCreated).toHaveBeenCalledWith(expect.objectContaining({ id: thread.id }), ['other-npts'])
-    expect(await (await request(path, 'partner', 'POST', { memberIds: ['other-npts'] })).json()).toEqual({ added: [] })
+    expect(await (await request(path, 'npts', 'POST', { memberIds: ['other-npts'] })).json()).toEqual({ added: [] })
     expect((await request(`/api/chat/threads/${thread.id}/messages`, 'other-npts', 'POST', { plainTextBody: 'Hello' })).status).toBe(201)
   })
   it('reports whether each conversation has a linked ticket', async () => {
@@ -98,6 +101,37 @@ describe('partner conversations', () => {
     expect(result.find((thread: { id: number }) => thread.id === linked.thread.id).linkedTicketId).toBe(ticket.id)
     expect(result.find((thread: { id: number }) => thread.id === unlinked.thread.id).hasLinkedTicket).toBe(false)
     expect(result.find((thread: { id: number }) => thread.id === unlinked.thread.id).linkedTicketId).toBeNull()
+  })
+
+  it('tracks unread messages per member, advances monotonically, and rejects nonmembers and foreign messages', async () => {
+    const { thread } = await (await request('/api/chat/conversations', 'npts', 'POST', payload)).json()
+    const path = `/api/chat/threads/${thread.id}/read`
+    const initial = db.select().from(chatThreadMessages).all()[0]!
+    expect(await (await request('/api/chat/conversations', 'partner')).json()).toMatchObject([{ hasUnread: true }])
+    expect(await (await request('/api/chat/conversations', 'partner')).json()).toMatchObject([{ firstUnreadMessageId: initial.id }])
+    expect(await (await request('/api/chat/conversations', 'npts')).json()).toMatchObject([{ hasUnread: false }])
+    expect((await request(path, 'outsider', 'POST', { messageId: initial.id })).status).toBe(404)
+    expect((await request(path, 'partner', 'POST', { messageId: 99999 })).status).toBe(404)
+    expect((await request(path, 'partner', 'POST', { messageId: initial.id })).status).toBe(200)
+    expect(await (await request('/api/chat/conversations', 'partner')).json()).toMatchObject([{ hasUnread: false }])
+    await request(`/api/chat/threads/${thread.id}/messages`, 'npts', 'POST', { plainTextBody: 'New' })
+    await request(`/api/chat/threads/${thread.id}/messages`, 'partner', 'POST', { plainTextBody: 'Mine' })
+    const latest = db.select().from(chatThreadMessages).all().at(-1)!
+    expect(await (await request('/api/chat/conversations', 'partner')).json()).toMatchObject([{ hasUnread: true }])
+    await request(path, 'partner', 'POST', { messageId: latest.id })
+    const older = await (await request(path, 'partner', 'POST', { messageId: initial.id })).json()
+    expect(older.lastReadMessageId).toBe(latest.id)
+    expect(await (await request('/api/chat/conversations', 'partner')).json()).toMatchObject([{ hasUnread: false }])
+  })
+
+  it('starts a joining member at the latest message without resetting an existing member', async () => {
+    const { thread } = await (await request('/api/chat/conversations', 'npts', 'POST', payload)).json()
+    const joinPath = `/api/chat/conversations/${thread.id}/join`
+    await request(joinPath, 'other-npts', 'POST')
+    expect(await (await request('/api/chat/conversations', 'other-npts')).json()).toMatchObject([{ hasUnread: false }])
+    await request(`/api/chat/threads/${thread.id}/messages`, 'partner', 'POST', { plainTextBody: 'After joining' })
+    await request(joinPath, 'other-npts', 'POST')
+    expect(await (await request('/api/chat/conversations', 'other-npts')).json()).toMatchObject([{ hasUnread: true }])
   })
 
   it('creates channels independently and reuses group DMs while sending the new message', async () => {

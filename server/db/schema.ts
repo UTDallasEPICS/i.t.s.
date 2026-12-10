@@ -128,6 +128,7 @@ export const chatThreadMembers = sqliteTable('chat_thread_members', {
   threadId: integer('thread_id').references(() => chatThreads.id).notNull(),
   userId: text('user_id').references(() => user.id).notNull(),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  lastReadMessageId: integer('last_read_message_id').notNull().default(0),
 }, (table) => [
   primaryKey({columns: [table.threadId, table.userId]}),
   index('chat_thread_members_user_idx').on(table.userId)

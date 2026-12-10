@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { createError, defineEventHandler, getRouterParam } from 'h3'
 import { chatThreadMembers, chatThreads, project, tickets, user } from '../../../db/schema'
 import { emitChatMemberJoined, emitChatThreadCreated } from '../../../utils/chat/events'
@@ -24,7 +24,9 @@ export default defineEventHandler(async (event) => {
       .innerJoin(project, eq(project.projectPartnerId, user.orgId))
       .where(and(eq(project.id, ticket.projectId), eq(user.isArchived, false))).all().map(member => member.id) : []
     const members = [...new Set([currentUser.id, ...partnerMembers])]
-    const joined = members.filter(userId => tx.insert(chatThreadMembers).values({ threadId: thread.id, userId })
+    // Joiners start at the latest message, matching joinConversation.
+    const lastReadMessageId = sql<number>`(SELECT COALESCE(MAX(id), 0) FROM chat_thread_messages WHERE thread_id = ${thread.id})`
+    const joined = members.filter(userId => tx.insert(chatThreadMembers).values({ threadId: thread.id, userId, lastReadMessageId })
       .onConflictDoNothing().run().changes > 0)
     return { thread, created, joined }
   }, { behavior: 'immediate' })

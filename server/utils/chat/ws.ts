@@ -109,6 +109,12 @@ export function publishChatMessage(threadId: number, message: ChatWireMessage) {
   }
 }
 
+export function publishReadUpdate(userId: string, threadId: number) {
+  for (const peer of peersByUser.get(userId) ?? []) {
+    sendFrame(peer, { type: 'read.updated', threadId })
+  }
+}
+
 export function publishThreadCreated(thread: selectChatThreadsSchema, memberIds: string[]) {
   const wire = toWireThread(thread)
 

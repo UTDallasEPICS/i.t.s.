@@ -3,7 +3,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, createRouter, defineEventHandler, toWebHandler, type H3EventContext } from 'h3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import { eq } from 'drizzle-orm'
-import { chatThreadMembers, chatThreads, organization, project, tickets, user } from '../../server/db/schema'
+import { chatThreadMembers, chatThreadMessages, chatThreads, organization, project, tickets, user } from '../../server/db/schema'
 import { db } from '../../server/utils/db'
 import listHandler from '../../server/api/tickets/index.get'
 import detailHandler from '../../server/api/tickets/[id].get'
@@ -56,6 +56,7 @@ const edit = { title: '  Revised title  ', description: '  Revised description  
 
 beforeEach(() => {
   db.delete(tickets).run()
+  db.delete(chatThreadMessages).run()
   db.delete(chatThreadMembers).run()
   db.delete(chatThreads).run()
   db.delete(project).run()
@@ -145,6 +146,13 @@ describe('shared ticket reads', () => {
     expect(await (await request('/1', 'a')).json()).toMatchObject({ chatThreadId: first.threadId, isChatMember: true })
     expect((await chatRequest(1, null)).status).toBe(401)
   })
+  it('starts a user joining an existing ticket chat at the latest message', async () => {
+    const { threadId } = await (await chatRequest(1, 'a')).json()
+    const message = db.insert(chatThreadMessages).values({ threadId, userId: 'a', plainTextBody: 'Hi' }).returning().get()
+    await chatRequest(1, 'npts')
+    const joined = db.select().from(chatThreadMembers).all().find(member => member.userId === 'npts')
+    expect(joined?.lastReadMessageId).toBe(message.id)
+  })
   it('returns every ticket in the partner organization, newest first with stable ties', async () => {
     const response = await request()
     expect(response.status).toBe(200)
@@ -213,6 +221,7 @@ describe('shared ticket reads', () => {
       canEdit: true,
       chatThreadId: null,
       isChatMember: false,
+      canUpdateStatus: false,
     })
     expect(await (await request('/4')).json()).toMatchObject({
       userId: null,
