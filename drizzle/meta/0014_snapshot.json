@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "dfa53589-3ebb-4f6a-b567-df3010713301",
+  "id": "bb23c446-1e62-4bb0-88b6-d0d7756c3935",
   "prevId": "9592d93d-e803-4d9a-a928-53da252ca4ad",
   "tables": {
     "account": {
@@ -150,6 +150,14 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "last_read_message_id": {
+          "name": "last_read_message_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
         }
       },
       "indexes": {
@@ -418,13 +426,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "subdomain": {
-          "name": "subdomain",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "githubRepo": {
           "name": "githubRepo",
           "type": "text",
@@ -441,13 +442,6 @@
         }
       },
       "indexes": {
-        "project_subdomain_unique": {
-          "name": "project_subdomain_unique",
-          "columns": [
-            "subdomain"
-          ],
-          "isUnique": true
-        },
         "project_projectPartnerId_idx": {
           "name": "project_projectPartnerId_idx",
           "columns": [

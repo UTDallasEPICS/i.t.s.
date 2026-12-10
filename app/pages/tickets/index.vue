@@ -34,7 +34,6 @@
 
 <template>
   <UContainer class="py-10">
-    <UButton to="/" variant="link" class="mb-4">Back to dashboard</UButton>
     <div class="mb-8 flex flex-wrap items-center justify-between gap-4">
       <div>
         <h1 class="text-3xl font-bold">Tickets</h1>

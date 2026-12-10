@@ -109,6 +109,14 @@ async function login(email: string) {
   return cookie
 }
 
+// Reads the session exactly as the client does (`authClient.useSession()` hits
+// this same endpoint), so it covers the additionalFields wiring end to end.
+function getSession(cookie: string) {
+  return auth.handler(
+    new Request('http://localhost:3000/api/auth/get-session', { headers: { cookie } })
+  )
+}
+
 function listProjects(cookie = '', query = '') {
   return protectedRequest(
     new Request(`http://localhost:3000/api/projects${query}`, {
@@ -158,6 +166,24 @@ describe('provisioned-user OTP login', () => {
       db.delete(chatThreads).run()
     }
   })
+
+  it('returns orgId on the session user so clients can gate UI without /api/me', async () => {
+    // Arrange: sign in one NPTS user (no org) and one partner (org-a).
+    const npts = await login('npts@example.com')
+    const partner = await login('partner@example.com')
+
+    // Assert: the session payload itself carries orgId, which is what
+    // app.vue and app/middleware/npts.ts derive admin rights from.
+    expect((await (await getSession(npts)).json()).user).toMatchObject({
+      id: 'npts',
+      orgId: null,
+    })
+    expect((await (await getSession(partner)).json()).user).toMatchObject({
+      id: 'partner',
+      orgId: 'org-a',
+    })
+  })
+
   beforeEach(() => {
     sendMail.mockReset().mockResolvedValue({ messageId: 'test-message' })
     let gitHubIssueCounter = 100

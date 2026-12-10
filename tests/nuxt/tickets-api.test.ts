@@ -140,6 +140,7 @@ describe('POST /api/tickets', () => {
       status: 'open',
       timestamp: expect.any(String),
       githubIssueId: expect.any(String),
+      chatThreadId: null,
     })
     expect(Date.parse(created.timestamp)).toBeGreaterThanOrEqual(beforeRequest)
     expect(Date.parse(created.timestamp)).toBeLessThanOrEqual(Date.now())
