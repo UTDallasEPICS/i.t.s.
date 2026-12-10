@@ -62,7 +62,7 @@ definePageMeta({
 })
 ```
 
-The middleware checks the current user's administrator status using `/api/me` and redirects unauthorized users to `/`.
+The middleware checks `session.user.orgId` on the Better Auth session (declared as an `additionalFields` field in `server/utils/auth.ts`) and redirects unauthorized users to `/`. No extra request is needed: the session is the source of truth for identity and role.
 
 **Important:** UI middleware improves navigation and user experience, but backend authorization guards must still protect sensitive API operations.
 
@@ -76,7 +76,8 @@ The middleware checks the current user's administrator status using `/api/me` an
 
 ## 5. Implementation Files
 
+- `shared/utils/roles.ts` — The single `isAdminRole(orgId)` rule, shared by server and client.
 - `server/utils/authorization.ts` — Reusable server authorization guards.
 - `server/utils/session.ts` — Authentication helper.
-- `server/api/me.get.ts` — Current user's administrator status.
+- `server/utils/auth.ts` — Better Auth config; declares `user.additionalFields.orgId` so the session user carries the org.
 - `app/middleware/npts.ts` — Named UI route middleware.
