@@ -5,6 +5,8 @@ import { flushPromises } from '@vue/test-utils'
 import { reactive, ref, type ComponentPublicInstance } from 'vue'
 import { USelectMenu } from '#components'
 import ChatPage from '../../app/pages/chat.vue'
+import { createSessionChatAdapter } from '../../app/utils/chat-session-adapter'
+import type { ChatSubscriptionHandlers } from '../../app/types/chat'
 
 const { useFetchMock, submitMock, navigateMock, routeMock } = vi.hoisted(() => ({
   useFetchMock: vi.fn(), submitMock: vi.fn(), navigateMock: vi.fn(), routeMock: vi.fn(),
@@ -19,6 +21,9 @@ vi.mock('../../app/utils/auth-client', async () => {
 })
 vi.mock('../../app/utils/chat-session-adapter', () => ({
   subscribeSessionChatEvents: vi.fn(() => vi.fn()), createSessionChatAdapter: vi.fn(),
+}))
+vi.mock('../../app/components/chat/ConversationMute.vue', () => ({
+  default: { template: '<div />' },
 }))
 
 function deferred<T>() {
@@ -60,12 +65,118 @@ describe('chat page async regressions', () => {
     wrapper = undefined
     expect(globalThis.fetch).not.toHaveBeenCalled()
     vi.restoreAllMocks()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 
   async function mountPage() {
     wrapper = await mountSuspended(ChatPage, { global: { stubs: { NuxtPage: { template: '<slot :Component="\'div\'" />' }, UIcon: true } } })
     return wrapper
   }
+
+  it('bounds the read POST and retries after its timeout rejection', async () => {
+    route.fullPath = '/chat/1'
+    route.params.threadId = '1'
+    const thread = { id: 1, name: 'Test', isMember: true, members: [], firstUnreadMessageId: null }
+    const original = useFetchMock.getMockImplementation()!
+    useFetchMock.mockImplementation((path: string, ...args: unknown[]) => {
+      if (path === '/api/chat/conversations') return { data: ref([thread]), pending: ref(false), error: ref(null), refresh: refreshConversations }
+      return original(path, ...args)
+    })
+    vi.mocked(createSessionChatAdapter).mockReturnValue({
+      loadMessages: vi.fn(async () => ({
+        messages: [{ id: 1, threadId: 1, userId: 'a', plainTextBody: 'Hello', createdAt: '2026-10-23T12:00:00.000Z' }],
+        metadata: { hasMore: false },
+      })),
+      sendMessage: vi.fn(),
+    })
+    let notify: IntersectionObserverCallback = () => {}
+    let target: Element | undefined
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: IntersectionObserverCallback) { notify = callback }
+      observe(element: Element) { target = element }
+      unobserve() {}
+      disconnect() {}
+    })
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    submitMock.mockImplementationOnce((_path: string, options: { timeout: number }) =>
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Request timed out')), options.timeout))
+    ).mockResolvedValue(undefined)
+    await mountPage()
+    await flushPromises()
+    expect(target).toBeDefined()
+    vi.useFakeTimers()
+    notify([{ target, isIntersecting: true, intersectionRatio: 1 } as IntersectionObserverEntry], {} as IntersectionObserver)
+    expect(submitMock).toHaveBeenCalledExactlyOnceWith('/api/chat/threads/1/read', {
+      method: 'POST', body: { messageId: 1 }, timeout: 10_000,
+    })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(refreshConversations).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(submitMock).toHaveBeenCalledTimes(2)
+    expect(refreshConversations).toHaveBeenCalledOnce()
+  })
+
+  it('continues acknowledged reads while sidebar refresh stalls and handles its later rejection', async () => {
+    route.fullPath = '/chat/1'
+    route.params.threadId = '1'
+    const thread = { id: 1, name: 'Test', isMember: true, members: [], firstUnreadMessageId: null }
+    const original = useFetchMock.getMockImplementation()!
+    useFetchMock.mockImplementation((path: string, ...args: unknown[]) => {
+      if (path === '/api/chat/conversations') return { data: ref([thread]), pending: ref(false), error: ref(null), refresh: refreshConversations }
+      return original(path, ...args)
+    })
+    const message = (id: number) => ({
+      id, threadId: 1, userId: 'a', plainTextBody: `Message ${id}`, createdAt: '2026-10-23T12:00:00.000Z',
+    })
+    let handlers: ChatSubscriptionHandlers | undefined
+    vi.mocked(createSessionChatAdapter).mockReturnValue({
+      loadMessages: vi.fn(async () => ({ messages: [message(1)], metadata: { hasMore: false } })),
+      sendMessage: vi.fn(),
+      subscribe: (next) => { handlers = next; return () => {} },
+    })
+    let notify: IntersectionObserverCallback = () => {}
+    let target: Element | undefined
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        if (options?.threshold === 1) notify = callback
+      }
+      observe(element: Element) {
+        if (element.hasAttribute('data-latest-message')) target = element
+      }
+      unobserve() {}
+      disconnect() {}
+    })
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const stalledRefresh = deferred<undefined>()
+    refreshConversations.mockReturnValueOnce(stalledRefresh.promise).mockResolvedValue(undefined)
+    submitMock.mockResolvedValue(undefined)
+    await mountPage()
+    await flushPromises()
+    const seeLatest = async () => {
+      expect(target).toBeDefined()
+      notify([{ target, isIntersecting: true, intersectionRatio: 1 } as IntersectionObserverEntry], {} as IntersectionObserver)
+      await flushPromises()
+    }
+    await seeLatest()
+    expect(submitMock).toHaveBeenCalledTimes(1)
+    expect(refreshConversations).toHaveBeenCalledOnce()
+    // A second visible message must progress before the first refresh settles.
+    handlers?.onMessage(message(2))
+    await flushPromises()
+    await seeLatest()
+    expect(submitMock).toHaveBeenCalledTimes(2)
+    expect(submitMock).toHaveBeenLastCalledWith('/api/chat/threads/1/read', {
+      method: 'POST', body: { messageId: 2 }, timeout: 10_000,
+    })
+    stalledRefresh.reject(new Error('Sidebar unavailable'))
+    await flushPromises()
+    handlers?.onMessage(message(3))
+    await flushPromises()
+    await seeLatest()
+    expect(submitMock).toHaveBeenCalledTimes(3)
+    expect(refreshConversations).toHaveBeenCalledTimes(3)
+  })
 
   async function fillForm() {
     const menus = selectMenus()

@@ -11,7 +11,7 @@ export type ChatLoadState = 'idle' | 'loading' | 'ready' | 'error'
  * threads should recreate the caller (for example with `:key="threadId"`), which
  * also tears down the socket cleanly through `onScopeDispose`.
  */
-export function useChatThread(adapter: ChatAdapter) {
+export function useChatThread(adapter: ChatAdapter, firstUnreadMessageId?: number | null) {
   const messages = ref<ChatWireMessage[]>([])
   const loadState = ref<ChatLoadState>('idle')
   const loadError = ref('')
@@ -26,6 +26,7 @@ export function useChatThread(adapter: ChatAdapter) {
   let historyCursor = 0
   let resyncPending = false
   let resyncing = false
+  let loadGeneration = 0
 
   const lastMessageId = computed(() => messages.value[messages.value.length - 1]?.id ?? 0)
 
@@ -40,11 +41,25 @@ export function useChatThread(adapter: ChatAdapter) {
     messages.value = [...messages.value, ...fresh].sort((a, b) => a.id - b.id)
   }
 
-  async function loadHistory() {
+  async function loadHistory(generation: number) {
     const page = await adapter.loadMessages()
+    if (generation !== loadGeneration) return
     mergeMessages(page.messages)
     historyCursor = Math.max(historyCursor, ...page.messages.map(message => message.id))
     hasMore.value = page.metadata.hasMore
+    // Load back to the unread boundary before rendering, so opening a long
+    // backlog doesn't silently skip the oldest unread messages.
+    let oldest = page.messages[0]?.id
+    while (firstUnreadMessageId && oldest && oldest > firstUnreadMessageId && hasMore.value) {
+      if (generation !== loadGeneration) return
+      const previous = await adapter.loadMessages({ before: oldest })
+      if (generation !== loadGeneration) return
+      mergeMessages(previous.messages)
+      hasMore.value = previous.metadata.hasMore
+      const nextOldest = previous.messages[0]?.id
+      if (!nextOldest || nextOldest >= oldest) break
+      oldest = nextOldest
+    }
   }
 
   /** Fetches the page before the oldest loaded message, for scroll-up. */
@@ -67,10 +82,12 @@ export function useChatThread(adapter: ChatAdapter) {
 
   /** Only HTTP history advances this cursor: a newer live event may hide a gap. */
   async function catchUp() {
+    const generation = loadGeneration
     // Bound each batch, not the total gap: live traffic can leave this cursor far behind.
     for (let page = 0; page < 100 && historyLoaded; page += 1) {
       const cursor = historyCursor || undefined
       const result = await adapter.loadMessages(cursor === undefined ? undefined : { after: cursor })
+      if (generation !== loadGeneration) return false
       mergeMessages(result.messages)
       historyCursor = Math.max(historyCursor, ...result.messages.map(message => message.id))
 
@@ -123,15 +140,19 @@ export function useChatThread(adapter: ChatAdapter) {
 
     loadState.value = 'loading'
     loadError.value = ''
+    const generation = ++loadGeneration
 
     connect()
 
     try {
-      await loadHistory()
+      await loadHistory(generation)
+      if (generation !== loadGeneration) return
       historyLoaded = true
       if (resyncPending) await resync()
+      if (generation !== loadGeneration) return
       loadState.value = 'ready'
     } catch {
+      if (generation !== loadGeneration) return
       stop()
       loadState.value = 'error'
       loadError.value = 'We could not load this conversation. Please try again.'
@@ -163,6 +184,7 @@ export function useChatThread(adapter: ChatAdapter) {
   }
 
   function stop() {
+    loadGeneration += 1
     historyLoaded = false
     resyncPending = false
     unsubscribe?.()

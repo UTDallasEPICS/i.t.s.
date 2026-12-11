@@ -18,6 +18,7 @@ export type ChatServerFrame =
   | { type: 'ready', messageCursor?: number }
   | { type: 'message.created', message: ChatWireMessage }
   | { type: 'thread.created', thread: ChatWireThread }
+  | { type: 'read.updated', threadId: number }
   | { type: 'ping' }
   | { type: 'pong' }
 
@@ -28,6 +29,10 @@ export type ConversationView = {
   projectName: string
   organizationName: string
   isMember: boolean
+  hasLinkedTicket: boolean
+  linkedTicketId: number | null
+  hasUnread?: boolean
+  firstUnreadMessageId?: number | null
   closedAt: string | null
   members: ConversationMember[]
   latestMessage: ConversationLatestMessage | null

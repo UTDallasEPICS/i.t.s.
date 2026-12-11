@@ -6,13 +6,15 @@ import { ref } from 'vue'
 import NewTicketPage from '../../app/pages/tickets/new.vue'
 import TicketForm from '../../app/components/shared/TicketForm.vue'
 
-const { useFetchMock, submitMock } = vi.hoisted(() => ({
+const { useFetchMock, submitMock, routeMock } = vi.hoisted(() => ({
   useFetchMock: vi.fn(),
   submitMock: vi.fn(),
+  routeMock: vi.fn(),
 }))
 
 mockNuxtImport('useFetch', () => useFetchMock)
 mockNuxtImport('$fetch', () => submitMock)
+mockNuxtImport('useRoute', () => routeMock)
 
 // Route middleware may run during mounting. Keep that session lookup isolated
 // from the page's mocked project request and from real authentication.
@@ -36,6 +38,7 @@ describe('new ticket page', () => {
   }
 
   beforeEach(async () => {
+    routeMock.mockReturnValue({ query: {} })
     projectState = {
       data: ref([{ id: 7, name: 'Community Website' }]),
       status: ref('success'),
@@ -74,6 +77,18 @@ describe('new ticket page', () => {
       { id: 7, name: 'Community Website' },
     ])
     expect(wrapper.get('h1').text()).toBe('New ticket')
+  })
+
+  it.each([
+    ['7', '7'],
+    ['99', ''],
+    ['7oops', ''],
+    [['7', '8'], ''],
+  ])('preselects only a valid accessible project from %j', async (query, expected) => {
+    wrapper.unmount()
+    routeMock.mockReturnValue({ query: { projectId: query } })
+    wrapper = await mountSuspended(NewTicketPage, { global: { stubs: { UIcon: true } } })
+    expect(wrapper.get<HTMLSelectElement>('select').element.value).toBe(expected)
   })
 
   it('shows a loading message until projects are available', async () => {

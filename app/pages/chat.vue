@@ -10,6 +10,7 @@ import CreateConversation from '../components/chat/CreateConversation.vue'
 import ChatThread from '../components/chat/ChatThread.vue'
 import DesktopNotificationSettings from '../components/chat/DesktopNotificationSettings.vue'
 import ConversationMute from '../components/chat/ConversationMute.vue'
+import ParticipantsPanel from '../components/chat/ParticipantsPanel.vue'
 
 const { data: session } = await authClient.useSession(useFetch)
 const currentUser = computed(() => session.value?.user)
@@ -53,7 +54,7 @@ watch(selectedId, () => {
 let unsubscribeEvents: (() => void) | undefined
 onMounted(() => {
   unsubscribeEvents = subscribeSessionChatEvents((frame) => {
-    if (frame.type === 'ready' || frame.type === 'message.created' || frame.type === 'thread.created') {
+    if (frame.type === 'ready' || frame.type === 'message.created' || frame.type === 'thread.created' || frame.type === 'read.updated') {
       void refresh()
     }
   })
@@ -124,6 +125,12 @@ async function joinConversation() {
 
 const formActionError = joinError
 
+async function markRead(threadId: number, messageId: number) {
+  await $fetch(`/api/chat/threads/${threadId}/read`, { method: 'POST', body: { messageId }, timeout: 10_000 })
+  // The read is acknowledged; sidebar recovery must not block later read updates.
+  void refresh().catch(() => {})
+}
+
 async function onConversationCreated(threadId: number) {
   activeTab.value = 'mine'
   await refresh()
@@ -185,11 +192,29 @@ const conversationTitle = (thread: ConversationView) => {
               :adapter="adapter"
               :read-only="!selected.isMember"
               :thread-id="selected.id"
+              :panel-open-by-default="selected.hasLinkedTicket"
               :current-user-id="currentUserId"
+              :first-unread-message-id="selected.firstUnreadMessageId"
+              :mark-read="selected.isMember ? (messageId: number) => markRead(selected!.id, messageId) : undefined"
               :author-names="authorNames"
               :title="conversationTitle(selected)">
               <template #read-only-action>
                 <UButton type="button" :loading="joining" @click="joinConversation">Join conversation</UButton>
+              </template>
+              <template #details>
+                <UTabs :items="[{ label: 'Ticket', value: 'ticket', slot: 'ticket' }, { label: 'Participants', value: 'participants', slot: 'participants' }]" default-value="ticket" class="w-full">
+                  <template #ticket>
+                    <TicketCard v-if="selected.linkedTicketId" :key="selected.linkedTicketId" :ticket-id="selected.linkedTicketId" />
+                    <UEmpty v-else icon="i-lucide-ticket" title="No linked ticket" description="Create a ticket for your project." variant="naked" size="sm">
+                      <template #actions>
+                        <UButton :to="{ path: '/tickets/new', query: { projectId: String(selected.projectId) } }">Create ticket</UButton>
+                      </template>
+                    </UEmpty>
+                  </template>
+                  <template #participants>
+                    <ParticipantsPanel :thread-id="selected.id" :members="selected.members" :can-add="isAdmin && selected.isMember" :closed="!!selected.closedAt" @updated="refresh()" />
+                  </template>
+                </UTabs>
               </template>
             </ChatThread>
           </div>
