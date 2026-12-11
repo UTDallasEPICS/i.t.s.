@@ -1,7 +1,7 @@
 import type { Hooks, Peer } from 'crossws'
-import { eq } from 'drizzle-orm'
+import { eq, max } from 'drizzle-orm'
 import { auth } from '~~/server/utils/auth'
-import { chatThreadMembers } from '~~/server/db/schema'
+import { chatThreadMembers, chatThreadMessages } from '~~/server/db/schema'
 import { db } from '~~/server/utils/db'
 import {
   sendFrame,
@@ -37,7 +37,9 @@ export const chatSocketHooks: Partial<Hooks> = {
     }
 
     subscribePeer(userId, threadIds as number[], peer)
-    sendFrame(peer, { type: 'ready' })
+    // A reconnect starts a new live window; REST catch-up must never alert.
+    const cursor = db.select({ id: max(chatThreadMessages.id) }).from(chatThreadMessages).get()
+    sendFrame(peer, { type: 'ready', messageCursor: cursor?.id ?? 0 })
     startHeartbeat(peer)
   },
 
