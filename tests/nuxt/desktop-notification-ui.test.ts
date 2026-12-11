@@ -11,7 +11,10 @@ import { useDesktopNotificationSession } from '../../app/composables/useDesktopN
 const { createMock, fetchMock, sessionMock, signOutMock, accountMock } = vi.hoisted(() => ({
   createMock: vi.fn(), fetchMock: vi.fn(), sessionMock: vi.fn(), signOutMock: vi.fn(), accountMock: vi.fn(),
 }))
-vi.mock('../../app/utils/chat-notifications', () => ({ createChatNotifications: createMock }))
+vi.mock('../../app/utils/chat-notifications', async importOriginal => ({
+  ...await importOriginal<typeof import('../../app/utils/chat-notifications')>(),
+  createChatNotifications: createMock,
+}))
 vi.mock('../../app/utils/chat-session-adapter', () => ({ setSessionChatAccount: accountMock }))
 vi.mock('../../app/utils/auth-client', () => ({
   authClient: { useSession: sessionMock, signOut: signOutMock },
@@ -189,7 +192,36 @@ describe('browser-local desktop settings', () => {
 })
 
 describe('app notification lifecycle', () => {
+  function optIn() {
+    localStorage.setItem('its:desktop:enabled', 'true')
+    vi.stubGlobal('Notification', Object.assign(function Notification() {}, {
+      permission: 'granted', requestPermission,
+    }))
+  }
+
+  it('runs the controller only while this browser has opted in', async () => {
+    const id = ref<string | undefined>('a')
+    const wrapper = mount(defineComponent({
+      setup() {
+        useDesktopNotificationSession(id, () => '/tickets', vi.fn())
+        return () => null
+      },
+    }))
+    wrappers.push(wrapper)
+    expect(accountMock).toHaveBeenCalledWith('a')
+    expect(createMock).not.toHaveBeenCalled()
+    optIn()
+    window.dispatchEvent(new Event('its:desktop-settings'))
+    expect(createMock).toHaveBeenCalledTimes(1)
+    window.dispatchEvent(new Event('its:desktop-settings'))
+    expect(createMock).toHaveBeenCalledTimes(1)
+    localStorage.setItem('its:desktop:enabled', 'false')
+    window.dispatchEvent(new StorageEvent('storage', { key: 'its:desktop:enabled' }))
+    expect(createMock.mock.results[0]!.value.stop).toHaveBeenCalledTimes(1)
+  })
+
   it('wires the real app shell and stops before the logout request completes', async () => {
+    optIn()
     const session = ref<{ user: { id: string; name: string } } | null>({ user: { id: 'shell-user', name: 'Test' } })
     sessionMock.mockResolvedValue({ data: session })
     const signOut = deferred<{ error: { message: string } }>()
@@ -218,6 +250,7 @@ describe('app notification lifecycle', () => {
   })
 
   it('starts outside chat, synchronously stops on account switch/logout, refreshes route presence, and disposes', async () => {
+    optIn()
     const id = ref<string | undefined>('a')
     const path = ref('/tickets')
     const navigate = vi.fn()
@@ -319,7 +352,7 @@ describe('conversation mute', () => {
     expect(fetchMock.mock.calls.map(call => call[0])).toEqual(['/api/chat/threads/7/mute', '/api/chat/threads/7/mute'])
     expect(fetchMock.mock.calls[1]![1]).toMatchObject({ method: 'PUT', body: { muted: true } })
     expect(wrapper.get('button').attributes('aria-pressed')).toBe('true')
-    expect(wrapper.text()).toContain('desktop and email')
+    expect(wrapper.text()).toContain('Mute stops desktop notifications')
   })
 
   it('aborts old routes and ignores late GET and PUT results', async () => {

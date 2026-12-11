@@ -19,21 +19,28 @@ function reportError(cause: unknown, action: string) {
     : `Could not ${action} notification settings. Please try again.`
 }
 
-async function load() {
+async function load(options: { silent?: boolean } = {}) {
   controller?.abort()
   controller = new AbortController()
   const signal = controller.signal
   const version = ++generation
-  loading.value = true
+  // A silent refresh keeps the current button visible instead of flashing a loader.
+  if (!options.silent) {
+    loading.value = true
+    error.value = ''
+    inaccessible.value = false
+    muted.value = false
+  }
   saving.value = false
-  error.value = ''
-  inaccessible.value = false
-  muted.value = false
   try {
     const result = await $fetch<{ muted: boolean }>(`/api/chat/threads/${props.threadId}/mute`, { signal })
-    if (version === generation) muted.value = result.muted
+    if (version === generation) {
+      muted.value = result.muted
+      error.value = ''
+      inaccessible.value = false
+    }
   } catch (cause) {
-    if (version === generation) reportError(cause, 'load')
+    if (version === generation && !options.silent) reportError(cause, 'load')
   } finally {
     if (version === generation) loading.value = false
   }
@@ -41,7 +48,8 @@ async function load() {
 
 async function toggle() {
   if (loading.value || saving.value || inaccessible.value) return
-  const version = generation
+  // Supersede any silent refresh still in flight.
+  const version = ++generation
   saving.value = true
   error.value = ''
   try {
@@ -59,14 +67,14 @@ async function toggle() {
 }
 
 function refreshOnFocus() {
-  if (!loading.value && !saving.value) void load()
+  if (!loading.value && !saving.value) void load({ silent: true })
 }
 
 onMounted(() => {
   void load()
   window.addEventListener('focus', refreshOnFocus)
 })
-watch(() => props.threadId, load, { flush: 'sync' })
+watch(() => props.threadId, () => load(), { flush: 'sync' })
 onScopeDispose(() => {
   generation++
   controller?.abort()
@@ -76,12 +84,12 @@ onScopeDispose(() => {
 
 <template>
   <div class="space-y-1 text-sm">
-    <p class="text-muted">Mute stops desktop and email notifications for this conversation on all your devices. Unread messages are unchanged.</p>
+    <p class="text-muted">Mute stops desktop notifications for this conversation on all your devices. Unread messages are unchanged.</p>
     <p v-if="loading" role="status">Loading notification settings…</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <UButton v-if="!loading && !inaccessible && !error" type="button" color="neutral" variant="soft" :loading="saving" :aria-pressed="muted" @click="toggle">
       {{ muted ? 'Unmute conversation' : 'Mute conversation' }}
     </UButton>
-    <UButton v-if="error && !inaccessible" type="button" color="neutral" variant="ghost" @click="load">Retry notification settings</UButton>
+    <UButton v-if="error && !inaccessible" type="button" color="neutral" variant="ghost" @click="load()">Retry notification settings</UButton>
   </div>
 </template>

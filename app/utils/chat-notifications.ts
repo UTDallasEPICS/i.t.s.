@@ -2,7 +2,10 @@ import type { ChatServerFrame, ChatWireMessage } from '#shared/types/chat'
 import { subscribeSessionChatEvents } from './chat-session-adapter'
 
 export const DESKTOP_ENABLED_KEY = 'its:desktop:enabled'
+export const DESKTOP_UNAVAILABLE_EVENT = 'its:desktop-unavailable'
 export const PRESENCE_TTL_MS = 4_000
+// Claims only need to outlive duplicate deliveries of a live frame across tabs.
+const CLAIM_TTL_MS = 10 * 60_000
 
 type Metadata = {
   senderName: string
@@ -30,13 +33,16 @@ type Options = {
 export function createChatNotifications(options: Options) {
   if (typeof globalThis.crypto?.randomUUID !== 'function') {
     options.onUnavailable?.()
-    window.dispatchEvent(new Event('its:desktop-unavailable'))
+    window.dispatchEvent(new Event(DESKTOP_UNAVAILABLE_EVENT))
     return { stop() {}, updatePresence() {} }
   }
   const prefix = `its:desktop:${encodeURIComponent(options.userId)}:`
   const presencePrefix = `${prefix}presence:`
+  const seenPrefix = `${prefix}seen:`
   const tabId = crypto.randomUUID()
   let stopped = false
+  let presenceFailed = false
+  let interval: ReturnType<typeof setInterval> | undefined
   let cursor: number | undefined
   const notifications = new Set<Notification>()
   const abort = new AbortController()
@@ -68,7 +74,7 @@ export function createChatNotifications(options: Options) {
 
   function unavailable() {
     options.onUnavailable?.()
-    window.dispatchEvent(new Event('its:desktop-unavailable'))
+    window.dispatchEvent(new Event(DESKTOP_UNAVAILABLE_EVENT))
   }
   function enabled() {
     return localStorage.getItem(DESKTOP_ENABLED_KEY) === 'true'
@@ -86,7 +92,21 @@ export function createChatNotifications(options: Options) {
         at: Date.now(),
       }
       localStorage.setItem(presencePrefix + tabId, JSON.stringify(presence))
-    } catch { unavailable() }
+    } catch {
+      // Report blocked/full storage once instead of on every tick.
+      if (presenceFailed) return
+      presenceFailed = true
+      clearInterval(interval)
+      unavailable()
+    }
+  }
+  function pruneClaims(now: number) {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i)
+      if (!key?.startsWith(seenPrefix)) continue
+      const at = Number(localStorage.getItem(key))
+      if (!(now - at <= CLAIM_TTL_MS)) localStorage.removeItem(key)
+    }
   }
   function isViewed(threadId: number) {
     updatePresence()
@@ -108,21 +128,38 @@ export function createChatNotifications(options: Options) {
       if (stopped || !enabled()) return
       await navigator.locks.request(`${prefix}delivery`, { signal: abort.signal }, async () => {
         if (stopped || !enabled()) return
-        const claim = `${prefix}seen:${message.id}`
+        const claim = seenPrefix + message.id
         if (localStorage.getItem(claim)) return
+        const now = Date.now()
+        pruneClaims(now)
+        // Claim before the lookup so a failed/slow lookup is not retried
+        // serially by every other tab. Only this tab's own stop releases it.
+        localStorage.setItem(claim, String(now))
         // Revalidate metadata, membership and shared mute on every event, not a
         // stale conversation cache. The response is the source of preview text.
         let context: Metadata
         try {
           context = await metadata(message.threadId, message.id)
-        } catch { return }
-        if (stopped || !enabled()) return
-        localStorage.setItem(claim, '1')
+        } catch {
+          if (stopped) localStorage.removeItem(claim)
+          return
+        }
+        if (stopped || !enabled()) {
+          localStorage.removeItem(claim)
+          return
+        }
         if (context.muted || context.message.userId === options.userId || isViewed(message.threadId)) return
-        const notification = new Notification(context.senderName || 'Chat message', {
-          body: `${context.message.plainTextBody}\n${context.conversationName}`,
-          tag: `${prefix}${message.id}`,
-        })
+        let notification: Notification
+        try {
+          notification = new Notification(context.senderName || 'Chat message', {
+            body: `${context.message.plainTextBody}\n${context.conversationName}`,
+            tag: `${prefix}${message.id}`,
+          })
+        } catch {
+          // e.g. Android Chrome requires a service worker for notifications.
+          unavailable()
+          return
+        }
         notifications.add(notification)
         notification.onclose = () => notifications.delete(notification)
         notification.onclick = () => {
@@ -135,13 +172,11 @@ export function createChatNotifications(options: Options) {
         }
       })
     } catch {
-      // Denied access/network failures drop this alert. Constructor/storage/API
-      // incompatibility must not crash chat or request permission.
-      if (!stopped && typeof Notification === 'function' && Notification.permission === 'granted') unavailable()
+      // Lock/storage failures drop this alert; they must not crash chat.
     }
   }
   updatePresence()
-  const interval = setInterval(updatePresence, 1_000)
+  if (!presenceFailed) interval = setInterval(updatePresence, 1_000)
   window.addEventListener('focus', updatePresence)
   window.addEventListener('blur', updatePresence)
   document.addEventListener('visibilitychange', updatePresence)

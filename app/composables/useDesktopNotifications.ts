@@ -1,11 +1,11 @@
 import { computed, onMounted, onScopeDispose, ref, watch, type Ref } from 'vue'
-import { createChatNotifications } from '../utils/chat-notifications'
+import { createChatNotifications, DESKTOP_ENABLED_KEY, DESKTOP_UNAVAILABLE_EVENT } from '../utils/chat-notifications'
 import { setSessionChatAccount } from '../utils/chat-session-adapter'
 
-const enabledKey = 'its:desktop:enabled'
+const enabledKey = DESKTOP_ENABLED_KEY
 const dismissedKey = 'its:desktop:dismissed'
 const settingsEvent = 'its:desktop-settings'
-const unavailableEvent = 'its:desktop-unavailable'
+const unavailableEvent = DESKTOP_UNAVAILABLE_EVENT
 // Retain constructor failures that occur while the chat/settings page is closed.
 const notificationUnavailable = ref(false)
 
@@ -125,37 +125,64 @@ export function useDesktopNotificationSession(
   let controller: ReturnType<typeof createChatNotifications> | undefined
   let unwatch: (() => void) | undefined
   let unwatchRoute: (() => void) | undefined
+  let active = false
+  function optedIn() {
+    try {
+      return window.localStorage.getItem(enabledKey) === 'true'
+        && typeof window.Notification === 'function'
+        && window.Notification.permission === 'granted'
+    } catch {
+      return false
+    }
+  }
+  // The controller holds a socket and writes presence every second, so it only
+  // runs while this browser has opted in.
+  function sync() {
+    const wanted = active && !!userId.value && optedIn()
+    if (wanted && !controller) {
+      controller = createChatNotifications({
+        userId: userId.value!,
+        getThreadId: () => {
+          const match = /^\/chat\/(\d+)\/?$/.exec(getPath().split(/[?#]/)[0]!)
+          const id = match ? Number(match[1]) : undefined
+          return id && Number.isSafeInteger(id) ? id : undefined
+        },
+        navigate,
+        onUnavailable: () => { notificationUnavailable.value = true },
+      })
+    } else if (!wanted && controller) {
+      controller.stop()
+      controller = undefined
+    }
+  }
+  function syncStorage(event: StorageEvent) {
+    if (event.key === null || event.key === enabledKey) sync()
+  }
   function stop() {
-    controller?.stop()
-    controller = undefined
+    active = false
+    sync()
     setSessionChatAccount(undefined)
   }
   function start() {
     controller?.stop()
     controller = undefined
+    active = true
     setSessionChatAccount(userId.value)
-    if (!userId.value) return
-    controller = createChatNotifications({
-      userId: userId.value,
-      getThreadId: () => {
-        const match = /^\/chat\/(\d+)\/?$/.exec(getPath().split(/[?#]/)[0]!)
-        const id = match ? Number(match[1]) : undefined
-        return id && Number.isSafeInteger(id) ? id : undefined
-      },
-      navigate,
-      onUnavailable: () => {
-        notificationUnavailable.value = true
-        window.dispatchEvent(new Event(unavailableEvent))
-      },
-    })
+    sync()
   }
   onMounted(() => {
     unwatch = watch(userId, start, { immediate: true, flush: 'sync' })
     unwatchRoute = watch(getPath, () => controller?.updatePresence(), { flush: 'post' })
+    window.addEventListener(settingsEvent, sync)
+    window.addEventListener('storage', syncStorage)
   })
   onScopeDispose(() => {
     unwatch?.()
     unwatchRoute?.()
+    if (typeof window !== 'undefined') {
+      window.removeEventListener(settingsEvent, sync)
+      window.removeEventListener('storage', syncStorage)
+    }
     stop()
   })
   return { stop, start }

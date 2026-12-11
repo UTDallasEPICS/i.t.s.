@@ -55,12 +55,17 @@ const browserSocket: SocketFactory = (url) => new WebSocket(url)
 // The server gives each signed-in user one socket, not one per thread, so every
 // mounted thread shares the connection opened by whichever subscribed first.
 const hubsByTransport = new WeakMap<SocketFactory, Map<string, SocketHub>>()
-let sessionAccount: string | undefined
+// `null` = not yet reported. Sockets opened before the first report already use
+// the current session cookie, so that first report must not reconnect them.
+let sessionAccount: string | undefined | null = null
 
 /** Reauthenticate retained chat subscriptions when the app's identity changes. */
 export function setSessionChatAccount(userId: string | undefined, createSocket: SocketFactory = browserSocket) {
-  if (createSocket === browserSocket && sessionAccount === userId) return
-  if (createSocket === browserSocket) sessionAccount = userId
+  if (createSocket === browserSocket) {
+    const previous = sessionAccount
+    sessionAccount = userId
+    if (previous === null || previous === userId) return
+  }
   for (const hub of hubsByTransport.get(createSocket)?.values() ?? []) {
     if (hub.timer !== undefined) clearTimeout(hub.timer)
     hub.timer = undefined
