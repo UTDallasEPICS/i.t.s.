@@ -22,6 +22,9 @@ vi.mock('../../app/utils/auth-client', async () => {
 vi.mock('../../app/utils/chat-session-adapter', () => ({
   subscribeSessionChatEvents: vi.fn(() => vi.fn()), createSessionChatAdapter: vi.fn(),
 }))
+vi.mock('../../app/components/chat/ConversationMute.vue', () => ({
+  default: { template: '<div />' },
+}))
 
 function deferred<T>() {
   let resolve!: (value: T) => void

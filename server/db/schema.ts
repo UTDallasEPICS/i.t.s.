@@ -137,6 +137,16 @@ export const chatThreadMembers = sqliteTable('chat_thread_members', {
   index('chat_thread_members_user_idx').on(table.userId)
 ])
 
+// Shared account-level suppression for desktop notifications and email.
+// A missing row means unmuted; this never changes membership or read state.
+export const chatConversationMutes = sqliteTable('chat_conversation_mutes', {
+  threadId: integer('thread_id').references(() => chatThreads.id, { onDelete: 'cascade' }).notNull(),
+  userId: text('user_id').references(() => user.id, { onDelete: 'cascade' }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.threadId, table.userId] }),
+  index('chat_conversation_mutes_user_idx').on(table.userId),
+])
+
 export const chatThreadRelations = relations(chatThreads, ({ one, many }) => ({
   members: many(chatThreadMembers),
   project: one(project, {fields: [chatThreads.projectId], references: [project.id]}),
